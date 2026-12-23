@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/HerrBeef/headwater-redistributables/main/schema/template.schema.json",
+  "title": "Headwater Community Redistributable Template",
+  "description": "Versioned template describing a redistributable package for the Headwater game library manager. Aligns with the Redistributable and RedistributablePlatform models in HerrBeef/drop.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "id",
+    "name",
+    "version",
+    "publisher",
+    "description",
+    "category",
+    "platforms"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "Version of the template schema. Must be 1."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$",
+      "minLength": 3,
+      "maxLength": 64,
+      "description": "Stable, unique template identifier. Lowercase alphanumeric and hyphens only. Used as the templateId when imported into drop."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Human-readable name of the redistributable."
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "Version of the redistributable package being described (not the template format version)."
+    },
+    "publisher": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Organization or individual that publishes the redistributable."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "description": "Description of what the redistributable provides and why it may be needed."
+    },
+    "category": {
+      "type": "string",
+      "enum": ["runtime", "driver", "library", "tool", "other"],
+      "description": "Category used for grouping in the client UI. Defaults to 'runtime' in drop."
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 4000,
+      "description": "Optional free-text notes for reviewers and consumers. Use this to document manual installation requirements, licensing constraints, or known issues."
+    },
+    "platforms": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Platform-specific installation configurations. Each platform may appear at most once.",
+      "items": {
+        "type": "object",
+        "required": [
+          "platform",
+          "sourceType",
+          "installCommand",
+          "installMode",
+          "detectionType",
+          "detectionValue"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": ["windows", "linux", "macos"],
+            "description": "Target host platform. Use 'windows' for native Windows installation and 'linux' for Linux/Proton (Windows redistributables installed into a Proton prefix)."
+          },
+          "sourceType": {
+            "type": "string",
+            "enum": ["server", "url", "manual"],
+            "description": "How the installer is obtained. 'server' = hosted on a drop server (objectId), 'url' = external download URL, 'manual' = user must obtain and install manually."
+          },
+          "objectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Object storage ID of the uploaded package. Required when sourceType is 'server'. Must be omitted otherwise."
+          },
+          "downloadUrl": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https://",
+            "description": "HTTPS URL to download the installer from. Required when sourceType is 'url'. Must be omitted otherwise. Prefer official vendor URLs."
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$",
+            "description": "SHA-256 hash of the installer file, as 64 hexadecimal characters. Strongly recommended for 'url' and 'server' sources to verify download integrity. Omit if not yet verified."
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "File size in bytes. Optional, used for display purposes."
+          },
+          "installCommand": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "Command template used to install the redistributable. The placeholder {file} is replaced with the local installer path at runtime. Must contain {file} exactly once."
+          },
+          "installMode": {
+            "type": "string",
+            "enum": ["native", "proton-prefix"],
+            "description": "How the installer is executed. 'native' runs directly on the host. 'proton-prefix' runs inside a Proton prefix (only valid on 'linux' platform for Windows installers)."
+          },
+          "detectionType": {
+            "type": "string",
+            "enum": ["file", "registry", "command", "proton-file"],
+            "description": "Method used to detect whether the redistributable is already installed."
+          },
+          "detectionValue": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "description": "Value interpreted according to detectionType: a file path for 'file', a registry key path for 'registry', a command for 'command', or a Windows-style path inside the Proton prefix for 'proton-file'."
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "microsoft-net-desktop-runtime-8-x86",
+  "name": "Microsoft .NET Desktop Runtime 8 (x86)",
+  "version": "8.0.34",
+  "publisher": "Microsoft",
+  "description": "Runtime required to run Windows desktop applications and games built on .NET 8 (WPF, Windows Forms). Includes the .NET Runtime. For 32-bit applications.",
+  "category": "runtime",
+  "notes": "Download URL is the official Microsoft stable permalink (aka.ms/dotnet/8.0), which always serves the latest .NET 8 Desktop Runtime x86 release. SHA-256 and size were verified against version 8.0.34 on 2026-12-23. When Microsoft publishes a newer patch release the permalink serves different bytes: reviewers must re-download, re-verify the hash and size, and bump the version field. Silent install uses the Burn bundle flags /quiet /norestart. Detection uses the .NET shared framework registry key on Windows and the dotnet host executable inside the Proton prefix on Linux.",
+  "platforms": [
+    {
+      "platform": "windows",
+      "sourceType": "url",
+      "downloadUrl": "https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x86.exe",
+      "sha256": "5c3b9172c69593b28b42df5e9def6d4e1e35085f7bc9b38fb3ac085ed790bcae",
+      "size": 53693344,
+      "installCommand": "{file} /quiet /norestart",
+      "installMode": "native",
+      "detectionType": "registry",
+      "detectionValue": "HKLM\\SOFTWARE\\dotnet\\Setup\\InstalledVersions\\x86\\sharedfx"
+    },
+    {
+      "platform": "linux",
+      "sourceType": "url",
+      "downloadUrl": "https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x86.exe",
+      "sha256": "5c3b9172c69593b28b42df5e9def6d4e1e35085f7bc9b38fb3ac085ed790bcae",
+      "size": 53693344,
+      "installCommand": "{file} /quiet /norestart",
+      "installMode": "proton-prefix",
+      "detectionType": "proton-file",
+      "detectionValue": "C:\\Program Files (x86)\\dotnet\\dotnet.exe"
+    }
+  ]
+}

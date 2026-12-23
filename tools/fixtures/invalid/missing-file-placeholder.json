@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "example-missing-placeholder",
+  "name": "Missing File Placeholder",
+  "version": "1.0",
+  "publisher": "Example Corp",
+  "description": "This template omits the required {file} placeholder from the install command.",
+  "category": "runtime",
+  "platforms": [
+    {
+      "platform": "windows",
+      "sourceType": "manual",
+      "installCommand": "installer.exe /quiet /norestart",
+      "installMode": "native",
+      "detectionType": "file",
+      "detectionValue": "C:\\Windows\\System32\\example.dll"
+    }
+  ]
+}

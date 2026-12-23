@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "example-server-runtime",
+  "name": "Example Server-Hosted Runtime",
+  "version": "3.0.1",
+  "publisher": "Example Corp",
+  "description": "A template that references a package hosted on a drop server object store.",
+  "category": "runtime",
+  "platforms": [
+    {
+      "platform": "windows",
+      "sourceType": "server",
+      "objectId": "3f2a1b4c-5d6e-7f8a-9b0c-1d2e3f4a5b6c",
+      "sha256": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+      "size": 10485760,
+      "installCommand": "msiexec /i {file} /quiet /norestart",
+      "installMode": "native",
+      "detectionType": "command",
+      "detectionValue": "reg query HKLM\\SOFTWARE\\ExampleCorp\\Runtime3"
+    }
+  ]
+}

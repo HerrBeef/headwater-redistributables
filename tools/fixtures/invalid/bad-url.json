@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "example-bad-url",
+  "name": "Bad URL",
+  "version": "1.0",
+  "publisher": "Example Corp",
+  "description": "This template uses an insecure HTTP download URL.",
+  "category": "runtime",
+  "platforms": [
+    {
+      "platform": "windows",
+      "sourceType": "url",
+      "downloadUrl": "http://insecure.example.com/installer.exe",
+      "installCommand": "{file} /quiet",
+      "installMode": "native",
+      "detectionType": "file",
+      "detectionValue": "C:\\Windows\\System32\\example.dll"
+    }
+  ]
+}
