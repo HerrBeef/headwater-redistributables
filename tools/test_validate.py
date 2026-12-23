@@ -189,11 +189,31 @@ class TestTypeChecking(unittest.TestCase):
         errors = validate_template(template, "test")
         self.assertIn("schemaVersion", field_errors(errors))
 
-    def test_float_schema_version_rejected(self) -> None:
+    def test_integral_float_schema_version_accepted(self) -> None:
+        """JSON Schema draft 2020-12 treats 1.0 as an integer; custom validator matches."""
         template = make_valid_template()
         template["schemaVersion"] = 1.0
         errors = validate_template(template, "test")
+        self.assertEqual(errors, [], f"integral float should be accepted: {errors}")
+
+    def test_non_integral_float_schema_version_rejected(self) -> None:
+        template = make_valid_template()
+        template["schemaVersion"] = 1.5
+        errors = validate_template(template, "test")
         self.assertIn("schemaVersion", field_errors(errors))
+
+    def test_integral_float_size_accepted(self) -> None:
+        """JSON Schema draft 2020-12 treats integral floats as integers."""
+        template = make_valid_template()
+        template["platforms"][0]["size"] = 100.0
+        errors = validate_template(template, "test")
+        self.assertEqual(errors, [], f"integral float size should be accepted: {errors}")
+
+    def test_non_integral_float_size_rejected(self) -> None:
+        template = make_valid_template()
+        template["platforms"][0]["size"] = 1.5
+        errors = validate_template(template, "test")
+        self.assertIn("size", field_errors(errors))
 
     def test_string_schema_version_rejected(self) -> None:
         template = make_valid_template()

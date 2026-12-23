@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 try:
-    from jsonschema import Draft202012Validator
+    from jsonschema import Draft202012Validator, FormatChecker
 except ImportError:
     print("error: jsonschema package required. Install with: pip install jsonschema", file=sys.stderr)
     sys.exit(2)
@@ -32,8 +32,8 @@ def main(argv: list[str]) -> int:
 
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
-    validator = Draft202012Validator(schema)
-    print(f"OK  {schema_path} (valid Draft 2020-12 schema)")
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    print(f"OK  {schema_path} (valid Draft 2020-12 schema, format checking enabled)")
 
     args = [a for a in argv[1:] if a != "--all"]
     if "--all" in argv or not args:

@@ -33,7 +33,8 @@ VALID_DETECTION_TYPES = {"file", "registry", "command", "proton-file"}
 
 TEMPLATE_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$")
 SHA256_PATTERN = re.compile(r"^[a-fA-F0-9]{64}$")
-HTTPS_URL_PATTERN = re.compile(r"^https://[^\s]+$", re.IGNORECASE)
+# Case-sensitive, no spaces, non-empty domain — mirrors schema pattern ^https://[^\s]+$
+HTTPS_URL_PATTERN = re.compile(r"^https://[^\s]+$")
 
 # Field bounds mirrored from schema/template.schema.json
 BOUNDS = {
@@ -96,8 +97,19 @@ def _is_str(value: object) -> bool:
 
 
 def _is_int(value: object) -> bool:
-    """True for integers but not booleans (Python: bool is a subclass of int)."""
-    return isinstance(value, int) and not isinstance(value, bool)
+    """True for integers, matching JSON Schema draft 2020-12 semantics.
+
+    Booleans are excluded (Python: bool is a subclass of int). Integral
+    floats (e.g. 1.0) are accepted because JSON Schema treats them as
+    integers; non-integral floats (e.g. 1.5) are rejected.
+    """
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return True
+    if isinstance(value, float) and value.is_integer():
+        return True
+    return False
 
 
 def _check_string_field(
@@ -333,11 +345,13 @@ def _validate_platform(
         elif size < 1:
             errors.append(_err(path, "size", "must be a positive integer (bytes)"))
 
-    # Install command: non-empty string, bounds, {file} exactly once
+    # Install command: non-empty string, bounds, no newlines, {file} exactly once
     install_command = _check_string_field(
         errors, path, entry, "installCommand", required=True
     )
     if install_command is not None:
+        if "\n" in install_command or "\r" in install_command:
+            errors.append(_err(path, "installCommand", "must not contain newlines"))
         count = install_command.count(FILE_PLACEHOLDER)
         if count == 0:
             errors.append(

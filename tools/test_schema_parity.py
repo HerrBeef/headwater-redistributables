@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from validate import validate_template  # noqa: E402
 
 try:
-    from jsonschema import Draft202012Validator
+    from jsonschema import Draft202012Validator, FormatChecker
 except ImportError:
     print("error: jsonschema required. Install with: pip install jsonschema", file=sys.stderr)
     sys.exit(2)
@@ -64,7 +64,7 @@ class TestSchemaParity(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
         Draft202012Validator.check_schema(cls.schema)
-        cls.validator = Draft202012Validator(cls.schema)
+        cls.validator = Draft202012Validator(cls.schema, format_checker=FormatChecker())
 
     def assert_parity(self, name: str, data: object, expected_valid: bool) -> None:
         custom_errors = validate_template(data, name)
@@ -348,6 +348,80 @@ class TestSchemaParity(unittest.TestCase):
         t = make_base()
         t["platforms"][0]["detectionValue"] = ""
         self.assert_parity("empty detectionValue", t, False)
+
+    # --- Regression tests for parity gaps found in review ---
+
+    def test_invalid_whitespace_only_name(self) -> None:
+        t = make_base()
+        t["name"] = "   "
+        self.assert_parity("whitespace-only name", t, False)
+
+    def test_invalid_whitespace_only_version(self) -> None:
+        t = make_base()
+        t["version"] = "  "
+        self.assert_parity("whitespace-only version", t, False)
+
+    def test_invalid_whitespace_only_publisher(self) -> None:
+        t = make_base()
+        t["publisher"] = "\t"
+        self.assert_parity("whitespace-only publisher", t, False)
+
+    def test_invalid_whitespace_only_description(self) -> None:
+        t = make_base()
+        t["description"] = "   "
+        self.assert_parity("whitespace-only description", t, False)
+
+    def test_invalid_whitespace_only_detection_value(self) -> None:
+        t = make_base()
+        t["platforms"][0]["detectionValue"] = "   "
+        self.assert_parity("whitespace-only detectionValue", t, False)
+
+    def test_integral_float_schema_version(self) -> None:
+        """JSON Schema draft 2020-12 treats 1.0 as an integer; both must accept."""
+        t = make_base()
+        t["schemaVersion"] = 1.0
+        self.assert_parity("schemaVersion=1.0 (integral float)", t, True)
+
+    def test_integral_float_size(self) -> None:
+        """JSON Schema draft 2020-12 treats 1.0 as an integer; both must accept."""
+        t = make_base()
+        t["platforms"][0]["size"] = 100.0
+        self.assert_parity("size=100.0 (integral float)", t, True)
+
+    def test_non_integral_float_schema_version(self) -> None:
+        t = make_base()
+        t["schemaVersion"] = 1.5
+        self.assert_parity("schemaVersion=1.5 (non-integral)", t, False)
+
+    def test_non_integral_float_size(self) -> None:
+        t = make_base()
+        t["platforms"][0]["size"] = 1.5
+        self.assert_parity("size=1.5 (non-integral)", t, False)
+
+    def test_invalid_uppercase_https_url(self) -> None:
+        """URL scheme matching is case-sensitive (lowercase https:// only)."""
+        t = make_base()
+        t["platforms"][0]["sourceType"] = "url"
+        t["platforms"][0]["downloadUrl"] = "HTTPS://example.com/a.exe"
+        self.assert_parity("uppercase HTTPS://", t, False)
+
+    def test_invalid_url_with_spaces(self) -> None:
+        t = make_base()
+        t["platforms"][0]["sourceType"] = "url"
+        t["platforms"][0]["downloadUrl"] = "https://example.com/a b.exe"
+        self.assert_parity("URL with spaces", t, False)
+
+    def test_invalid_url_empty_domain(self) -> None:
+        t = make_base()
+        t["platforms"][0]["sourceType"] = "url"
+        t["platforms"][0]["downloadUrl"] = "https://"
+        self.assert_parity("https:// empty domain", t, False)
+
+    def test_invalid_multiline_install_command(self) -> None:
+        """Install commands must not contain newlines (schema `.` doesn't match \\n)."""
+        t = make_base()
+        t["platforms"][0]["installCommand"] = '"{file}"\n/quiet'
+        self.assert_parity("multiline installCommand", t, False)
 
     # --- Fixture parity: every fixture must agree between both validators ---
     #
