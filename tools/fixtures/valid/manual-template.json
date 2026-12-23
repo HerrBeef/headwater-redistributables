@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "example-manual-runtime",
+  "name": "Example Manual Runtime",
+  "version": "1.0",
+  "publisher": "Example Corp",
+  "description": "A template that uses a manual source because automated download is not permitted by the vendor license.",
+  "category": "library",
+  "notes": "The vendor does not permit automated download or redistribution. Users must obtain the installer from the vendor website and place it in the location prompted by the client.",
+  "platforms": [
+    {
+      "platform": "windows",
+      "sourceType": "manual",
+      "installCommand": "{file} /silent",
+      "installMode": "native",
+      "detectionType": "registry",
+      "detectionValue": "HKLM\\SOFTWARE\\ExampleCorp\\Runtime"
+    }
+  ]
+}

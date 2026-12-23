@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "example-bad-sha256",
+  "name": "Bad SHA256",
+  "version": "1.0",
+  "publisher": "Example Corp",
+  "description": "This template has a malformed SHA-256 hash.",
+  "category": "runtime",
+  "platforms": [
+    {
+      "platform": "windows",
+      "sourceType": "url",
+      "downloadUrl": "https://example.com/installer.exe",
+      "sha256": "not-a-valid-sha256-hash",
+      "installCommand": "{file} /quiet",
+      "installMode": "native",
+      "detectionType": "file",
+      "detectionValue": "C:\\Windows\\System32\\example.dll"
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "microsoft-vcpp-2015-2022-x64",
+  "name": "Microsoft Visual C++ 2015-2022 Redistributable (x64)",
+  "version": "14.44.35211",
+  "publisher": "Microsoft",
+  "description": "Runtime components required to run applications built with Microsoft Visual C++ 2015 through 2022 on 64-bit Windows. One of the most common game dependencies.",
+  "category": "runtime",
+  "notes": "Download URL is the official Microsoft stable permalink (aka.ms), which always serves the latest VC++ 2015-2022 x64 release. SHA-256 and size were verified against version 14.44.35211 on 2026-12-23. When Microsoft publishes a newer build the permalink serves different bytes: reviewers must re-download, re-verify the hash and size, and bump the version field. Silent install uses the Burn bundle flags /install /quiet /norestart. Both platform entries target Windows game builds (platform='windows'); hostPlatform distinguishes native Windows installation from Proton prefix installation on Linux. Detection uses the VC++ runtime registry key on Windows hosts and the msvcp140.dll file inside the Proton prefix on Linux hosts. INTEGRATION STATUS: hostPlatform is format-only — the current drop data model has no hostPlatform field and allows one config per platform, so the two entries in this template cannot both be imported into drop today. See README \"Integration status\" for details.",
+  "platforms": [
+    {
+      "platform": "windows",
+      "hostPlatform": "windows",
+      "sourceType": "url",
+      "downloadUrl": "https://aka.ms/vs/17/release/VC_redist.x64.exe",
+      "sha256": "cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b",
+      "size": 25635768,
+      "installCommand": "\"{file}\" /install /quiet /norestart",
+      "installMode": "native",
+      "detectionType": "registry",
+      "detectionValue": "HKLM\\SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64"
+    },
+    {
+      "platform": "windows",
+      "hostPlatform": "linux",
+      "sourceType": "url",
+      "downloadUrl": "https://aka.ms/vs/17/release/VC_redist.x64.exe",
+      "sha256": "cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b",
+      "size": 25635768,
+      "installCommand": "\"{file}\" /install /quiet /norestart",
+      "installMode": "proton-prefix",
+      "detectionType": "proton-file",
+      "detectionValue": "C:\\windows\\system32\\msvcp140.dll"
+    }
+  ]
+}

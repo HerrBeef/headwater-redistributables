@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "example-missing-field",
+  "name": "Missing Publisher",
+  "version": "1.0",
+  "description": "This template is missing the required publisher field.",
+  "category": "runtime",
+  "platforms": [
+    {
+      "platform": "windows",
+      "sourceType": "manual",
+      "installCommand": "{file} /quiet",
+      "installMode": "native",
+      "detectionType": "file",
+      "detectionValue": "C:\\Windows\\System32\\example.dll"
+    }
+  ]
+}

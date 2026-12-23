@@ -1,0 +1,19 @@
+{
+  "schemaVersion": true,
+  "id": 12345,
+  "name": "Wrong Types",
+  "version": "1.0",
+  "publisher": "Example Corp",
+  "description": "This template uses wrong types for schemaVersion (bool) and id (number).",
+  "category": "runtime",
+  "platforms": [
+    {
+      "platform": "windows",
+      "sourceType": "manual",
+      "installCommand": "{file} /quiet",
+      "installMode": "native",
+      "detectionType": "file",
+      "detectionValue": "C:\\Windows\\System32\\example.dll"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "example-proton-on-windows",
+  "name": "Proton Prefix on Windows",
+  "version": "1.0",
+  "publisher": "Example Corp",
+  "description": "This template incorrectly uses proton-prefix install mode on the windows platform.",
+  "category": "runtime",
+  "platforms": [
+    {
+      "platform": "windows",
+      "sourceType": "url",
+      "downloadUrl": "https://example.com/installer.exe",
+      "installCommand": "{file} /quiet",
+      "installMode": "proton-prefix",
+      "detectionType": "file",
+      "detectionValue": "C:\\Windows\\System32\\example.dll"
+    }
+  ]
+}

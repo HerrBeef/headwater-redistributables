@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "example-missing-source-field",
+  "name": "Missing Source Field",
+  "version": "1.0",
+  "publisher": "Example Corp",
+  "description": "This template declares sourceType url but omits the required downloadUrl.",
+  "category": "runtime",
+  "platforms": [
+    {
+      "platform": "windows",
+      "sourceType": "url",
+      "installCommand": "{file} /quiet",
+      "installMode": "native",
+      "detectionType": "file",
+      "detectionValue": "C:\\Windows\\System32\\example.dll"
+    }
+  ]
+}

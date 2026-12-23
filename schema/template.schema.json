@@ -1,0 +1,235 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/HerrBeef/headwater-redistributables/main/schema/template.schema.json",
+  "title": "Headwater Community Redistributable Template",
+  "description": "Versioned template describing a redistributable package for the Headwater game library manager. Aligns with the Redistributable and RedistributablePlatform models in HerrBeef/drop. This schema includes conditional (allOf/if/then) rules for source-type requirements and host-platform consistency. CI validates templates against this schema with the reference jsonschema library.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "id",
+    "name",
+    "version",
+    "publisher",
+    "description",
+    "category",
+    "platforms"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "Version of the template schema. Must be 1."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$",
+      "not": { "pattern": "[\\r\\n]" },
+      "minLength": 3,
+      "maxLength": 64,
+      "description": "Stable, unique template identifier. Lowercase alphanumeric and hyphens only. Used as the templateId when imported into drop. The not clause rejects CR/LF (including trailing newlines that $ would otherwise allow). Patterns use ECMA-262-compatible syntax."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": ".*\\S.*",
+      "description": "Human-readable name of the redistributable. Must contain at least one non-whitespace character."
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "pattern": ".*\\S.*",
+      "description": "Version of the redistributable package being described (not the template format version). Must contain at least one non-whitespace character."
+    },
+    "publisher": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": ".*\\S.*",
+      "description": "Organization or individual that publishes the redistributable. Must contain at least one non-whitespace character."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "pattern": ".*\\S.*",
+      "description": "Description of what the redistributable provides and why it may be needed. Must contain at least one non-whitespace character."
+    },
+    "category": {
+      "type": "string",
+      "enum": ["runtime", "driver", "library", "tool", "other"],
+      "description": "Category used for grouping in the client UI. Defaults to 'runtime' in drop."
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 4000,
+      "description": "Optional free-text notes for reviewers and consumers. Use this to document manual installation requirements, licensing constraints, hash verification dates, detection limitations, and known issues."
+    },
+    "platforms": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Platform-specific installation configurations. Each (platform, hostPlatform) pair may appear at most once (uniqueness is enforced by the custom validator, not expressible in JSON Schema).",
+      "items": {
+        "type": "object",
+        "required": [
+          "platform",
+          "sourceType",
+          "installCommand",
+          "installMode",
+          "detectionType",
+          "detectionValue"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": ["windows", "linux", "macos"],
+            "description": "Game target platform — the platform of the game build this config applies to. Aligns with the Platform enum in drop. Use 'windows' for Windows game builds, 'linux' for Linux game builds."
+          },
+          "hostPlatform": {
+            "type": "string",
+            "enum": ["windows", "linux", "macos"],
+            "description": "Host operating system where the installation runs. Defaults to the same value as 'platform' when omitted. Set this when it differs from the game target platform — for example, platform='windows' with hostPlatform='linux' describes installing a Windows redistributable inside a Proton prefix on a Linux host. NOTE: format-only at this time — the current drop data model has no hostPlatform field and enforces one config per platform. See README for integration status."
+          },
+          "sourceType": {
+            "type": "string",
+            "enum": ["server", "url", "manual"],
+            "description": "How the installer is obtained. 'server' = hosted on a drop server (objectId), 'url' = external download URL, 'manual' = user must obtain and install manually."
+          },
+          "objectId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Object storage ID of the uploaded package. Required when sourceType is 'server'. Must be omitted otherwise."
+          },
+          "downloadUrl": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https://[^\\s]+$",
+            "not": { "pattern": "[\\r\\n]" },
+            "description": "HTTPS URL to download the installer from. Required when sourceType is 'url'. Must be omitted otherwise. Must be lowercase https:// with a non-empty domain and no spaces. Prefer official vendor URLs. The not clause rejects CR/LF. Patterns use ECMA-262-compatible syntax."
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$",
+            "not": { "pattern": "[\\r\\n]" },
+            "description": "SHA-256 hash of the installer file, as 64 hexadecimal characters. Strongly recommended for 'url' and 'server' sources — the drop client only verifies integrity when a hash is supplied. Omit if not yet verified. The not clause rejects CR/LF. Patterns use ECMA-262-compatible syntax."
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "File size in bytes. Optional, used for display purposes."
+          },
+          "installCommand": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "pattern": "^((?!\\{file\\})[^\\r\\n])*\\{file\\}((?!\\{file\\})[^\\r\\n])*$",
+            "not": { "pattern": "[\\r\\n]" },
+            "description": "Command template used to install the redistributable. Must contain the {file} placeholder exactly once (enforced via pattern with negative lookahead). Must not contain newlines (CR or LF) — enforced by both [^\\r\\n] in the pattern and the not clause (which catches trailing newlines that $ would otherwise allow). The placeholder is replaced with the local installer path at runtime. NOTE: the current drop Windows executor splits commands on whitespace without honoring shell quoting — paths with spaces are not yet supported client-side; a client fix is needed. For sourceType='manual' this field is informational — the client does not auto-execute it. Patterns use ECMA-262-compatible syntax."
+          },
+          "installMode": {
+            "type": "string",
+            "enum": ["native", "proton-prefix"],
+            "description": "How the installer is executed. 'native' runs directly on the host. 'proton-prefix' runs inside a Proton prefix (only valid when the effective host platform is 'linux')."
+          },
+          "detectionType": {
+            "type": "string",
+            "enum": ["file", "registry", "command", "proton-file"],
+            "description": "Method used to detect whether the redistributable is already installed."
+          },
+          "detectionValue": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "pattern": ".*\\S.*",
+            "description": "Value interpreted according to detectionType: a file path for 'file', a registry key path for 'registry', a command for 'command', or a Windows-style path inside the Proton prefix for 'proton-file'. Must contain at least one non-whitespace character. Make detection as specific as possible to avoid false positives from related but different packages."
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": { "sourceType": { "const": "url" } },
+              "required": ["sourceType"]
+            },
+            "then": {
+              "required": ["downloadUrl"],
+              "not": { "required": ["objectId"] }
+            }
+          },
+          {
+            "if": {
+              "properties": { "sourceType": { "const": "server" } },
+              "required": ["sourceType"]
+            },
+            "then": {
+              "required": ["objectId"],
+              "not": { "required": ["downloadUrl"] }
+            }
+          },
+          {
+            "if": {
+              "properties": { "sourceType": { "const": "manual" } },
+              "required": ["sourceType"]
+            },
+            "then": {
+              "not": { "anyOf": [{ "required": ["objectId"] }, { "required": ["downloadUrl"] }] }
+            }
+          },
+          {
+            "if": {
+              "properties": { "installMode": { "const": "proton-prefix" } },
+              "required": ["installMode"]
+            },
+            "then": {
+              "if": {
+                "required": ["hostPlatform"]
+              },
+              "then": {
+                "properties": { "hostPlatform": { "const": "linux" } }
+              },
+              "else": {
+                "properties": { "platform": { "const": "linux" } }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": { "detectionType": { "const": "registry" } },
+              "required": ["detectionType"]
+            },
+            "then": {
+              "if": {
+                "required": ["hostPlatform"]
+              },
+              "then": {
+                "properties": { "hostPlatform": { "const": "windows" } }
+              },
+              "else": {
+                "properties": { "platform": { "const": "windows" } }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": { "detectionType": { "const": "proton-file" } },
+              "required": ["detectionType"]
+            },
+            "then": {
+              "if": {
+                "required": ["hostPlatform"]
+              },
+              "then": {
+                "properties": { "hostPlatform": { "const": "linux" } }
+              },
+              "else": {
+                "properties": { "platform": { "const": "linux" } }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

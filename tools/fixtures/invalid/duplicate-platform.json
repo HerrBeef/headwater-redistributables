@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "example-duplicate-platform",
+  "name": "Duplicate Platform",
+  "version": "1.0",
+  "publisher": "Example Corp",
+  "description": "This template lists the windows platform twice.",
+  "category": "runtime",
+  "platforms": [
+    {
+      "platform": "windows",
+      "sourceType": "manual",
+      "installCommand": "{file} /quiet",
+      "installMode": "native",
+      "detectionType": "file",
+      "detectionValue": "C:\\Windows\\System32\\example.dll"
+    },
+    {
+      "platform": "windows",
+      "sourceType": "manual",
+      "installCommand": "{file} /silent",
+      "installMode": "native",
+      "detectionType": "file",
+      "detectionValue": "C:\\Windows\\System32\\example2.dll"
+    }
+  ]
+}
