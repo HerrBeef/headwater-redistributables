@@ -504,6 +504,60 @@ class TestSchemaParity(unittest.TestCase):
             "schema should reject invalid percent-encoding via format: uri",
         )
 
+    # --- Cross-implementation regex compatibility ---
+
+    def test_schema_patterns_are_ecma262_compatible(self) -> None:
+        """Schema patterns must use ECMA-262 regex syntax, not Python-specific.
+
+        JSON Schema specifies ECMA-262 regex. Python-specific constructs like
+        \\A, \\Z, (?P<name>...) compile in Python's re module but fail or
+        misbehave in JavaScript's RegExp — breaking non-Python consumers.
+        This test scans every pattern in the schema for known Python-only
+        syntax and fails if found.
+        """
+        import re as _re
+
+        PYTHON_ONLY_CONSTRUCTS = [
+            ("\\A", "absolute start anchor (use ^)"),
+            ("\\Z", "absolute end anchor (use $ + not clause for CR/LF)"),
+            ("(?P<", "named group syntax"),
+            ("(?P=", "named group backreference"),
+            ("\\b{", "Python 3.12+ word boundary with braces"),
+        ]
+
+        def find_patterns(obj: object, path: str = "") -> list[tuple[str, str]]:
+            results: list[tuple[str, str]] = []
+            if isinstance(obj, dict):
+                for k, v in obj.items():
+                    if k == "pattern" and isinstance(v, str):
+                        results.append((path, v))
+                    else:
+                        results.extend(find_patterns(v, f"{path}.{k}"))
+            elif isinstance(obj, list):
+                for i, item in enumerate(obj):
+                    results.extend(find_patterns(item, f"{path}[{i}]"))
+            return results
+
+        failures: list[str] = []
+        for path, pattern in find_patterns(self.schema):
+            for construct, description in PYTHON_ONLY_CONSTRUCTS:
+                if construct in pattern:
+                    failures.append(
+                        f"{path}: contains {construct!r} ({description}): {pattern!r}"
+                    )
+            # Also verify the pattern compiles in Python (sanity check)
+            try:
+                _re.compile(pattern)
+            except _re.error as exc:
+                failures.append(f"{path}: pattern does not compile: {exc}")
+
+        self.assertEqual(
+            failures,
+            [],
+            "Schema contains Python-specific regex syntax that breaks "
+            "ECMA-262 consumers:\n" + "\n".join(failures),
+        )
+
     # --- Fixture parity: every fixture must agree between both validators ---
     #
     # Known gaps where JSON Schema cannot express a rule the custom validator
