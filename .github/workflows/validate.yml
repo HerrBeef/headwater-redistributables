@@ -30,8 +30,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Validate JSON Schema
-        run: python3 tools/validate.py --schema templates/*.json
+      - name: Validate templates and schema syntax
+        run: python3 tools/validate.py --all --schema
 
       - name: Run validator tests
         run: python3 tools/test_validate.py

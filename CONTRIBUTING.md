@@ -33,9 +33,9 @@ Reviewers should verify the following before approving a template:
 - [ ] **SHA-256 hash** (if present) matches the file served by the URL. Verify by downloading the file and running `sha256sum <file>` — do not trust hashes copied from third parties.
 - [ ] **File size** (if present) matches the downloaded file size in bytes.
 - [ ] **Package version** matches the version of the file served by the URL (check the installer's file properties or vendor release notes).
-- [ ] **Silent install command** uses documented vendor flags and contains `{file}` exactly once. Test the command manually on a clean system if possible.
-- [ ] **Detection rule** reliably distinguishes installed from not-installed states. Verify the file path, registry key, or command on a system with and without the redistributable.
-- [ ] **Platform consistency**: `proton-prefix` install mode and `proton-file` detection are only used on `linux`; `registry` detection is only used on `windows`.
+- [ ] **Silent install command** uses documented vendor flags and contains `{file}` exactly once, quoted (`"{file}"`) when the path may contain spaces. Test the command manually on a clean system if possible.
+- [ ] **Detection rule** reliably distinguishes installed from not-installed states and is specific enough to avoid false positives from related packages (e.g., check for a specific runtime version, not just the presence of a related tool). Verify the file path, registry key, or command on a system with and without the redistributable.
+- [ ] **Platform consistency**: `platform` is the game target platform; `hostPlatform` (when set) is the host OS. `proton-prefix` install mode and `proton-file` detection require a Linux host; `registry` detection requires a Windows host. For Windows games on Linux, use `platform: "windows"` + `hostPlatform: "linux"`.
 - [ ] **Manual source justification**: templates using `sourceType: "manual"` include a clear explanation in `notes`.
 - [ ] **No secrets or binaries** are included in the template file.
 - [ ] **Validator and tests pass**: `python3 tools/validate.py --all --schema` and `python3 tools/test_validate.py`.

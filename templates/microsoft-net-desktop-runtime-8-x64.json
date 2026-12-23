@@ -6,29 +6,31 @@
   "publisher": "Microsoft",
   "description": "Runtime required to run Windows desktop applications and games built on .NET 8 (WPF, Windows Forms). Includes the .NET Runtime. For 64-bit applications.",
   "category": "runtime",
-  "notes": "Download URL is the official Microsoft stable permalink (aka.ms/dotnet/8.0), which always serves the latest .NET 8 Desktop Runtime x64 release. SHA-256 and size were verified against version 8.0.34 on 2026-12-23. When Microsoft publishes a newer patch release the permalink serves different bytes: reviewers must re-download, re-verify the hash and size, and bump the version field. Silent install uses the Burn bundle flags /quiet /norestart. Detection uses the .NET shared framework registry key on Windows and the dotnet host executable inside the Proton prefix on Linux. Consider also providing a .NET 9 template for games targeting the newer runtime.",
+  "notes": "Download URL is the official Microsoft stable permalink (aka.ms/dotnet/8.0), which always serves the latest .NET 8 Desktop Runtime x64 release. SHA-256 and size were verified against version 8.0.34 on 2026-12-23. When Microsoft publishes a newer patch release the permalink serves different bytes: reviewers must re-download, re-verify the hash and size, and bump the version field. Silent install uses the Burn bundle flags /quiet /norestart. Both platform entries target Windows game builds (platform='windows'); hostPlatform distinguishes native Windows installation from Proton prefix installation on Linux. Detection checks for the version-specific Desktop Runtime shared framework directory (Microsoft.WindowsDesktop.App\\8.0.34) rather than just the presence of dotnet.exe or a generic .NET registry key, preventing false positives from other runtimes or SDKs. IMPORTANT: detection is version-specific — when updating this template for a newer .NET 8 patch, update the detectionValue path to match the new version. Consider also providing a .NET 9 template for games targeting the newer runtime.",
   "platforms": [
     {
       "platform": "windows",
+      "hostPlatform": "windows",
       "sourceType": "url",
       "downloadUrl": "https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe",
       "sha256": "37aa8a02acc1973ddd7e3de993a02007ccef26b48fa35b09d087fa8ab4602795",
       "size": 58431296,
-      "installCommand": "{file} /quiet /norestart",
+      "installCommand": "\"{file}\" /quiet /norestart",
       "installMode": "native",
-      "detectionType": "registry",
-      "detectionValue": "HKLM\\SOFTWARE\\dotnet\\Setup\\InstalledVersions\\x64\\sharedfx"
+      "detectionType": "file",
+      "detectionValue": "%ProgramFiles%\\dotnet\\shared\\Microsoft.WindowsDesktop.App\\8.0.34\\Microsoft.WindowsDesktop.App.deps.json"
     },
     {
-      "platform": "linux",
+      "platform": "windows",
+      "hostPlatform": "linux",
       "sourceType": "url",
       "downloadUrl": "https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe",
       "sha256": "37aa8a02acc1973ddd7e3de993a02007ccef26b48fa35b09d087fa8ab4602795",
       "size": 58431296,
-      "installCommand": "{file} /quiet /norestart",
+      "installCommand": "\"{file}\" /quiet /norestart",
       "installMode": "proton-prefix",
       "detectionType": "proton-file",
-      "detectionValue": "C:\\Program Files\\dotnet\\dotnet.exe"
+      "detectionValue": "C:\\Program Files\\dotnet\\shared\\Microsoft.WindowsDesktop.App\\8.0.34\\Microsoft.WindowsDesktop.App.deps.json"
     }
   ]
 }

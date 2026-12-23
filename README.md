@@ -25,34 +25,51 @@ Each template is a single JSON object describing one redistributable package. Th
 | --- | --- | --- | --- |
 | `schemaVersion` | integer | yes | Template schema version. Must be `1`. |
 | `id` | string | yes | Stable unique identifier (lowercase alphanumeric + hyphens, 3–64 chars). Becomes `templateId` when imported into drop. |
-| `name` | string | yes | Human-readable name. |
+| `name` | string | yes | Human-readable name (max 200 chars). |
 | `version` | string | yes | Version of the redistributable package (not the schema version). |
 | `publisher` | string | yes | Organization that publishes the redistributable. |
-| `description` | string | yes | What the package provides and why it may be needed. |
+| `description` | string | yes | What the package provides and why it may be needed (max 2000 chars). |
 | `category` | string | yes | One of `runtime`, `driver`, `library`, `tool`, `other`. |
-| `notes` | string | no | Free-text notes for reviewers and consumers. Use this to document manual install steps, licensing constraints, hash verification dates, and known issues. |
-| `platforms` | array | yes | One or more platform configurations (see below). Each platform may appear at most once. |
+| `notes` | string | no | Free-text notes for reviewers and consumers (max 4000 chars). Document manual install steps, licensing constraints, hash verification dates, detection limitations, and known issues. |
+| `platforms` | array | yes | One or more platform configurations (see below). Each `(platform, hostPlatform)` pair may appear at most once. |
 
 ### Platform configuration fields
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `platform` | string | yes | `windows`, `linux`, or `macos`. Use `windows` for native Windows installation and `linux` for Linux/Proton (Windows redistributables installed into a Proton prefix). |
+| `platform` | string | yes | **Game target platform** — the platform of the game build this config applies to. One of `windows`, `linux`, `macos`. Aligns with the `Platform` enum in drop. |
+| `hostPlatform` | string | no | **Host operating system** where the installation runs. One of `windows`, `linux`, `macos`. Defaults to the same value as `platform` when omitted. Set this when it differs from the game target — e.g. `platform: "windows"` + `hostPlatform: "linux"` describes installing a Windows redistributable inside a Proton prefix on a Linux host. |
 | `sourceType` | string | yes | `server` (hosted on a drop server), `url` (external HTTPS download), or `manual` (user obtains and installs manually). |
 | `objectId` | string | conditional | Required when `sourceType` is `server`. Must be omitted otherwise. |
 | `downloadUrl` | string | conditional | Required when `sourceType` is `url`. Must be a valid HTTPS URL. Must be omitted otherwise. Prefer official vendor URLs. |
-| `sha256` | string | no | SHA-256 of the installer (64 hex characters). Strongly recommended for `url` and `server` sources. Omit if not yet verified. |
+| `sha256` | string | no | SHA-256 of the installer (64 hex characters). **Strongly recommended** for `url` and `server` sources — the drop client only verifies integrity when a hash is supplied. Omit if not yet verified. |
 | `size` | integer | no | File size in bytes. Used for display purposes. |
-| `installCommand` | string | yes | Command template. The placeholder `{file}` is replaced with the local installer path at runtime and must appear exactly once. |
-| `installMode` | string | yes | `native` (run directly on the host) or `proton-prefix` (run inside a Proton prefix; only valid on `linux`). |
-| `detectionType` | string | yes | `file`, `registry`, `command`, or `proton-file`. |
+| `installCommand` | string | yes | Command template. The placeholder `{file}` is replaced with the local installer path at runtime and must appear exactly once. **Quote the placeholder** (e.g. `"{file}" /quiet`) when the installer path may contain spaces. For `sourceType: "manual"` this field is informational — the client does not auto-execute it. |
+| `installMode` | string | yes | `native` (run directly on the host) or `proton-prefix` (run inside a Proton prefix; only valid when the effective host platform is `linux`). |
+| `detectionType` | string | yes | `file`, `registry`, `command`, or `proton-file`. Make detection as specific as possible to avoid false positives from related packages. |
 | `detectionValue` | string | yes | Interpreted according to `detectionType`: a file path, a registry key path, a command, or a Windows-style path inside the Proton prefix. |
+
+### Platform vs hostPlatform
+
+The two dimensions are intentionally separate:
+
+- **`platform`** = the game build's target platform. This aligns with how drop resolves redistributables: the client matches configs by the game version's platform.
+- **`hostPlatform`** = the OS where the installation actually runs. When omitted, it defaults to `platform`.
+
+Example: a Visual C++ redistributable needed by a Windows game has two entries —
+
+| `platform` | `hostPlatform` | `installMode` | Meaning |
+| --- | --- | --- | --- |
+| `windows` | `windows` | `native` | Windows game on a Windows PC: install natively |
+| `windows` | `linux` | `proton-prefix` | Windows game on Linux: install inside the Proton prefix |
+
+> **Known integration gap:** the current drop client resolves platform configs by game target platform only (exact match on `platform`), and its data model allows one config per platform. Host-specific resolution (selecting the right entry based on the host OS) requires corresponding changes in drop's client and server. This template format expresses the full picture; the drop integration is tracked as a follow-up. See [HerrBeef/drop#42](https://github.com/HerrBeef/drop/issues/42).
 
 ### Consistency rules enforced by the validator
 
-- `proton-prefix` install mode is only valid when `platform` is `linux`.
-- `registry` detection is only valid when `platform` is `windows`.
-- `proton-file` detection is only valid when `platform` is `linux`.
+- `proton-prefix` install mode requires the effective host platform (`hostPlatform`, or `platform` when `hostPlatform` is omitted) to be `linux`.
+- `registry` detection requires the effective host platform to be `windows`.
+- `proton-file` detection requires the effective host platform to be `linux`.
 - `sourceType: "url"` requires `downloadUrl` and forbids `objectId`.
 - `sourceType: "server"` requires `objectId` and forbids `downloadUrl`.
 - `sourceType: "manual"` forbids both `objectId` and `downloadUrl`.
@@ -60,11 +77,22 @@ Each template is a single JSON object describing one redistributable package. Th
 - `sha256`, when present, must be exactly 64 hexadecimal characters.
 - `installCommand` must contain `{file}` exactly once.
 - Template `id` values must be unique across all files in `templates/`.
-- Each `platform` value may appear at most once per template.
+- Each `(platform, effective hostPlatform)` pair may appear at most once per template.
+- All required fields must be present, non-null, and of the correct type. Field length bounds mirror the JSON Schema.
+
+## Trust model
+
+**Templates are executable content.** The `installCommand` field contains arbitrary commands that the drop client executes on the user's machine when Auto install behavior is enabled. Treat templates with the same scrutiny as any code contribution.
+
+- **Review before merging.** Every template change should be reviewed by a maintainer who verifies the download URL, hash, install command, and detection rule (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+- **Prefer Ask over Auto.** The drop client's default redistributable behavior is Ask, which prompts the user before installing. Users who enable Auto implicitly trust every imported template. Document this implication when sharing templates.
+- **Hashes are the integrity boundary.** The drop client verifies SHA-256 only when a hash is supplied. Templates without a `sha256` deliver unverified installers. While the schema keeps `sha256` optional (to allow in-progress contributions), reviewers should not approve `url`/`server` templates without a verified hash.
+- **No secrets, no binaries.** Templates must never contain credentials, tokens, license keys, or redistributable binaries. Download URLs must be HTTPS and point to official vendor sources.
+- **Manual sources shift trust to the user.** `sourceType: "manual"` templates do not auto-download or auto-execute; the user obtains and runs the installer themselves. The template's notes must include the official source URL and clear instructions.
 
 ## Validation
 
-The validator is dependency-free (Python 3 standard library only). Run it locally before opening a pull request:
+The validator is dependency-free (Python 3 standard library only). It enforces the documented constraints directly — field types, null checks, enum values, length bounds, patterns, and cross-field rules — mirroring `schema/template.schema.json`. The schema file is the formal specification; the Python script is the executable check used in CI. (Full JSON Schema meta-validation would require a third-party library, which this repository intentionally avoids.)
 
 ```bash
 # Validate all templates in templates/
@@ -94,7 +122,9 @@ The following templates are provided as reviewed starting points:
 | `microsoft-net-desktop-runtime-8-x86.json` | .NET Desktop Runtime 8 (x86) | `url` (official Microsoft permalink) |
 | `microsoft-directx-enduser.json` | DirectX End-User Runtime (June 2010) | `manual` (two-step install, see notes) |
 
-> **Warning:** Microsoft `aka.ms` permalinks always serve the *latest* release. The pinned `sha256` and `size` values in these templates were verified against the version listed in each template's `version` field on 2026-12-23. When Microsoft publishes a newer build, the permalink serves different bytes and the hash will no longer match. Reviewers must re-download, re-verify, and bump the version when updating these templates.
+> **Warning:** Microsoft `aka.ms` permalinks always serve the *latest* release. The pinned `sha256` and `size` values in these templates were verified against the version listed in each template's `version` field on 2026-12-23. When Microsoft publishes a newer build, the permalink serves different bytes and the hash will no longer match. Reviewers must re-download, re-verify, and bump the version when updating these templates. Immutable versioned URLs would be safer; contributions improving this are welcome.
+>
+> **Note:** .NET detection values are version-specific (they check for the exact shared framework directory, e.g. `Microsoft.WindowsDesktop.App\8.0.34`). When bumping the .NET version, update `detectionValue` to match.
 
 ## Security expectations
 
@@ -103,5 +133,6 @@ The following templates are provided as reviewed starting points:
 - SHA-256 hashes must be verified by downloading the file from the listed URL and computing the hash — never copied from untrusted third parties.
 - Silent install commands should use documented vendor flags. Avoid commands that download and execute additional content from third-party sources.
 - Templates using `manual` source must document why automated download or installation is not possible (e.g., licensing restrictions or multi-step installers).
+- Quote the `{file}` placeholder in `installCommand` when the installer path may contain spaces.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution workflow and reviewer checklist.

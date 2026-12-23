@@ -31,7 +31,7 @@ def make_valid_template() -> dict:
                 "downloadUrl": "https://example.com/installer.exe",
                 "sha256": "a" * 64,
                 "size": 12345,
-                "installCommand": "{file} /quiet /norestart",
+                "installCommand": '"{file}" /quiet /norestart',
                 "installMode": "native",
                 "detectionType": "file",
                 "detectionValue": "C:\\Windows\\System32\\test.dll",
@@ -52,8 +52,7 @@ class TestValidTemplate(unittest.TestCase):
     def test_valid_with_all_optional_fields(self) -> None:
         template = make_valid_template()
         template["notes"] = "Some reviewer notes."
-        template["platforms"][0]["objectId"] = None
-        del template["platforms"][0]["objectId"]
+        template["platforms"][0]["hostPlatform"] = "windows"
         errors = validate_template(template, "test")
         self.assertEqual(errors, [], f"unexpected errors: {errors}")
 
@@ -62,7 +61,7 @@ class TestValidTemplate(unittest.TestCase):
         template["platforms"][0] = {
             "platform": "windows",
             "sourceType": "manual",
-            "installCommand": "{file} /quiet",
+            "installCommand": '"{file}" /quiet',
             "installMode": "native",
             "detectionType": "registry",
             "detectionValue": "HKLM\\SOFTWARE\\Test",
@@ -82,10 +81,11 @@ class TestValidTemplate(unittest.TestCase):
         template = make_valid_template()
         template["platforms"] = [
             {
-                "platform": "linux",
+                "platform": "windows",
+                "hostPlatform": "linux",
                 "sourceType": "url",
                 "downloadUrl": "https://example.com/installer.exe",
-                "installCommand": "{file} /quiet /norestart",
+                "installCommand": '"{file}" /quiet /norestart',
                 "installMode": "proton-prefix",
                 "detectionType": "proton-file",
                 "detectionValue": "C:\\windows\\system32\\test.dll",
@@ -94,29 +94,259 @@ class TestValidTemplate(unittest.TestCase):
         errors = validate_template(template, "test")
         self.assertEqual(errors, [], f"unexpected errors: {errors}")
 
-    def test_valid_multiple_platforms(self) -> None:
+    def test_valid_same_target_different_hosts(self) -> None:
+        """Same game target platform with different hostPlatform values is valid."""
         template = make_valid_template()
-        template["platforms"].append(
+        template["platforms"] = [
             {
-                "platform": "linux",
+                "platform": "windows",
+                "hostPlatform": "windows",
                 "sourceType": "url",
                 "downloadUrl": "https://example.com/installer.exe",
-                "installCommand": "{file} /quiet",
+                "installCommand": '"{file}" /quiet',
+                "installMode": "native",
+                "detectionType": "registry",
+                "detectionValue": "HKLM\\SOFTWARE\\Test",
+            },
+            {
+                "platform": "windows",
+                "hostPlatform": "linux",
+                "sourceType": "url",
+                "downloadUrl": "https://example.com/installer.exe",
+                "installCommand": '"{file}" /quiet',
                 "installMode": "proton-prefix",
                 "detectionType": "proton-file",
                 "detectionValue": "C:\\windows\\system32\\test.dll",
+            },
+        ]
+        errors = validate_template(template, "test")
+        self.assertEqual(errors, [], f"unexpected errors: {errors}")
+
+    def test_valid_host_platform_defaults_to_platform(self) -> None:
+        """Omitting hostPlatform means the host equals the target platform."""
+        template = make_valid_template()
+        template["platforms"] = [
+            {
+                "platform": "linux",
+                "sourceType": "url",
+                "downloadUrl": "https://example.com/installer",
+                "installCommand": '"{file}" --silent',
+                "installMode": "native",
+                "detectionType": "file",
+                "detectionValue": "/usr/lib/test.so",
             }
-        )
+        ]
         errors = validate_template(template, "test")
         self.assertEqual(errors, [], f"unexpected errors: {errors}")
 
 
-class TestTopLevelValidation(unittest.TestCase):
+class TestTypeChecking(unittest.TestCase):
+    """Type and null safety: wrong types must be rejected, never crash."""
+
+    def test_null_top_level_fields_rejected(self) -> None:
+        template = {k: None for k in make_valid_template()}
+        errors = validate_template(template, "test")
+        self.assertTrue(errors, "null top-level fields should be rejected")
+        fields = field_errors(errors)
+        for expected in ("schemaVersion", "id", "name", "category", "platforms"):
+            self.assertIn(expected, fields)
+
+    def test_null_platform_fields_rejected(self) -> None:
+        template = make_valid_template()
+        template["platforms"] = [
+            {
+                "platform": None,
+                "sourceType": None,
+                "installCommand": None,
+                "installMode": None,
+                "detectionType": None,
+                "detectionValue": None,
+            }
+        ]
+        errors = validate_template(template, "test")
+        self.assertTrue(errors, "null platform fields should be rejected")
+        fields = field_errors(errors)
+        for expected in (
+            "platform",
+            "sourceType",
+            "installCommand",
+            "installMode",
+            "detectionType",
+            "detectionValue",
+        ):
+            self.assertIn(expected, fields)
+
+    def test_numeric_id_rejected(self) -> None:
+        template = make_valid_template()
+        template["id"] = 12345
+        errors = validate_template(template, "test")
+        self.assertIn("id", field_errors(errors))
+
+    def test_boolean_schema_version_rejected(self) -> None:
+        """Python: True == 1, so bool must be explicitly excluded from int checks."""
+        template = make_valid_template()
+        template["schemaVersion"] = True
+        errors = validate_template(template, "test")
+        self.assertIn("schemaVersion", field_errors(errors))
+
+    def test_float_schema_version_rejected(self) -> None:
+        template = make_valid_template()
+        template["schemaVersion"] = 1.0
+        errors = validate_template(template, "test")
+        self.assertIn("schemaVersion", field_errors(errors))
+
+    def test_string_schema_version_rejected(self) -> None:
+        template = make_valid_template()
+        template["schemaVersion"] = "1"
+        errors = validate_template(template, "test")
+        self.assertIn("schemaVersion", field_errors(errors))
+
+    def test_list_enum_values_rejected_without_crash(self) -> None:
+        """Enum fields given lists must produce errors, not TypeError."""
+        for field, value in (
+            ("category", ["runtime"]),
+            ("platform", ["windows"]),
+            ("sourceType", ["url"]),
+            ("installMode", ["native"]),
+            ("detectionType", ["file"]),
+            ("hostPlatform", ["linux"]),
+        ):
+            with self.subTest(field=field):
+                template = make_valid_template()
+                if field == "category":
+                    template["category"] = value
+                else:
+                    template["platforms"][0][field] = value
+                try:
+                    errors = validate_template(template, "test")
+                except TypeError as exc:
+                    self.fail(f"validator crashed on list {field}: {exc}")
+                self.assertIn(field, field_errors(errors))
+
+    def test_dict_enum_values_rejected_without_crash(self) -> None:
+        template = make_valid_template()
+        template["category"] = {"nested": "runtime"}
+        try:
+            errors = validate_template(template, "test")
+        except TypeError as exc:
+            self.fail(f"validator crashed on dict category: {exc}")
+        self.assertIn("category", field_errors(errors))
+
+    def test_boolean_size_rejected(self) -> None:
+        template = make_valid_template()
+        template["platforms"][0]["size"] = True
+        errors = validate_template(template, "test")
+        self.assertIn("size", field_errors(errors))
+
+    def test_string_size_rejected(self) -> None:
+        template = make_valid_template()
+        template["platforms"][0]["size"] = "large"
+        errors = validate_template(template, "test")
+        self.assertIn("size", field_errors(errors))
+
+    def test_float_size_rejected(self) -> None:
+        template = make_valid_template()
+        template["platforms"][0]["size"] = 1.5
+        errors = validate_template(template, "test")
+        self.assertIn("size", field_errors(errors))
+
+    def test_numeric_sha256_rejected(self) -> None:
+        template = make_valid_template()
+        template["platforms"][0]["sha256"] = 12345
+        errors = validate_template(template, "test")
+        self.assertIn("sha256", field_errors(errors))
+
+    def test_numeric_download_url_rejected(self) -> None:
+        template = make_valid_template()
+        template["platforms"][0]["downloadUrl"] = 42
+        errors = validate_template(template, "test")
+        self.assertIn("downloadUrl", field_errors(errors))
+
+    def test_numeric_object_id_rejected(self) -> None:
+        template = make_valid_template()
+        template["platforms"][0]["sourceType"] = "server"
+        template["platforms"][0]["objectId"] = 123
+        del template["platforms"][0]["downloadUrl"]
+        errors = validate_template(template, "test")
+        self.assertIn("objectId", field_errors(errors))
+
+    def test_platforms_not_array_rejected(self) -> None:
+        template = make_valid_template()
+        template["platforms"] = "not-an-array"
+        errors = validate_template(template, "test")
+        self.assertIn("platforms", field_errors(errors))
+
+    def test_platforms_null_rejected(self) -> None:
+        template = make_valid_template()
+        template["platforms"] = None
+        errors = validate_template(template, "test")
+        self.assertIn("platforms", field_errors(errors))
+
+    def test_platform_entry_not_object(self) -> None:
+        template = make_valid_template()
+        template["platforms"] = ["not-an-object"]
+        errors = validate_template(template, "test")
+        self.assertTrue(errors)
+
     def test_root_must_be_object(self) -> None:
         errors = validate_template(["not", "an", "object"], "test")
         self.assertEqual(len(errors), 1)
         self.assertIn("must be a JSON object", str(errors[0]))
 
+
+class TestFieldBounds(unittest.TestCase):
+    """Field length bounds mirroring the JSON Schema."""
+
+    def test_name_too_long(self) -> None:
+        template = make_valid_template()
+        template["name"] = "A" * 201
+        errors = validate_template(template, "test")
+        self.assertIn("name", field_errors(errors))
+
+    def test_name_at_max_length(self) -> None:
+        template = make_valid_template()
+        template["name"] = "A" * 200
+        errors = validate_template(template, "test")
+        self.assertEqual(errors, [], f"unexpected errors: {errors}")
+
+    def test_description_too_long(self) -> None:
+        template = make_valid_template()
+        template["description"] = "A" * 2001
+        errors = validate_template(template, "test")
+        self.assertIn("description", field_errors(errors))
+
+    def test_notes_too_long(self) -> None:
+        template = make_valid_template()
+        template["notes"] = "A" * 4001
+        errors = validate_template(template, "test")
+        self.assertIn("notes", field_errors(errors))
+
+    def test_version_too_long(self) -> None:
+        template = make_valid_template()
+        template["version"] = "A" * 101
+        errors = validate_template(template, "test")
+        self.assertIn("version", field_errors(errors))
+
+    def test_publisher_too_long(self) -> None:
+        template = make_valid_template()
+        template["publisher"] = "A" * 201
+        errors = validate_template(template, "test")
+        self.assertIn("publisher", field_errors(errors))
+
+    def test_install_command_too_long(self) -> None:
+        template = make_valid_template()
+        template["platforms"][0]["installCommand"] = '"{file}" ' + "A" * 2000
+        errors = validate_template(template, "test")
+        self.assertIn("installCommand", field_errors(errors))
+
+    def test_detection_value_too_long(self) -> None:
+        template = make_valid_template()
+        template["platforms"][0]["detectionValue"] = "A" * 2001
+        errors = validate_template(template, "test")
+        self.assertIn("detectionValue", field_errors(errors))
+
+
+class TestTopLevelValidation(unittest.TestCase):
     def test_missing_required_fields(self) -> None:
         errors = validate_template({}, "test")
         fields = field_errors(errors)
@@ -134,8 +364,7 @@ class TestTopLevelValidation(unittest.TestCase):
 
     def test_unknown_top_level_field(self) -> None:
         template = make_valid_template()
-        template["bogus"] = true_value = True
-        _ = true_value
+        template["bogus"] = True
         errors = validate_template(template, "test")
         self.assertIn("bogus", field_errors(errors))
 
@@ -170,12 +399,6 @@ class TestTopLevelValidation(unittest.TestCase):
         errors = validate_template(template, "test")
         self.assertIn("platforms", field_errors(errors))
 
-    def test_platforms_not_array(self) -> None:
-        template = make_valid_template()
-        template["platforms"] = "not-an-array"
-        errors = validate_template(template, "test")
-        self.assertIn("platforms", field_errors(errors))
-
 
 class TestPlatformValidation(unittest.TestCase):
     def test_missing_platform_fields(self) -> None:
@@ -205,7 +428,13 @@ class TestPlatformValidation(unittest.TestCase):
         errors = validate_template(template, "test")
         self.assertIn("platform", field_errors(errors))
 
-    def test_duplicate_platform(self) -> None:
+    def test_invalid_host_platform_value(self) -> None:
+        template = make_valid_template()
+        template["platforms"][0]["hostPlatform"] = "freebsd"
+        errors = validate_template(template, "test")
+        self.assertIn("hostPlatform", field_errors(errors))
+
+    def test_duplicate_platform_same_host(self) -> None:
         template = make_valid_template()
         template["platforms"].append(dict(template["platforms"][0]))
         errors = validate_template(template, "test")
@@ -213,6 +442,32 @@ class TestPlatformValidation(unittest.TestCase):
         self.assertTrue(
             any("duplicate" in e.message for e in platform_errors),
             f"expected duplicate platform error, got: {errors}",
+        )
+
+    def test_duplicate_platform_explicit_same_host(self) -> None:
+        """Two entries with same platform AND same explicit hostPlatform."""
+        template = make_valid_template()
+        entry = dict(template["platforms"][0])
+        entry["hostPlatform"] = "windows"
+        template["platforms"] = [entry, dict(entry)]
+        errors = validate_template(template, "test")
+        platform_errors = [e for e in errors if e.field == "platform"]
+        self.assertTrue(
+            any("duplicate" in e.message for e in platform_errors),
+            f"expected duplicate platform error, got: {errors}",
+        )
+
+    def test_duplicate_implicit_and_explicit_host(self) -> None:
+        """Omitted hostPlatform defaults to platform; explicit same value collides."""
+        template = make_valid_template()
+        entry = dict(template["platforms"][0])
+        entry["hostPlatform"] = "windows"
+        template["platforms"] = [dict(template["platforms"][0]), entry]
+        errors = validate_template(template, "test")
+        platform_errors = [e for e in errors if e.field == "platform"]
+        self.assertTrue(
+            any("duplicate" in e.message for e in platform_errors),
+            f"expected duplicate for implicit+explicit same host, got: {errors}",
         )
 
     def test_invalid_source_type(self) -> None:
@@ -262,14 +517,14 @@ class TestPlatformValidation(unittest.TestCase):
         self.assertIn("downloadUrl", field_errors(errors))
 
     def test_invalid_sha256(self) -> None:
-        for bad_sha in ("xyz", "a" * 63, "a" * 65, "g" * 64, 12345):
+        for bad_sha in ("xyz", "a" * 63, "a" * 65, "g" * 64):
             template = make_valid_template()
             template["platforms"][0]["sha256"] = bad_sha
             errors = validate_template(template, "test")
             self.assertIn("sha256", field_errors(errors), f"expected sha256 error for {bad_sha!r}")
 
     def test_invalid_size(self) -> None:
-        for bad_size in (0, -1, "large", 1.5, True):
+        for bad_size in (0, -1):
             template = make_valid_template()
             template["platforms"][0]["size"] = bad_size
             errors = validate_template(template, "test")
@@ -283,7 +538,7 @@ class TestPlatformValidation(unittest.TestCase):
 
     def test_install_command_placeholder_exactly_once(self) -> None:
         template = make_valid_template()
-        template["platforms"][0]["installCommand"] = "{file} /quiet {file}"
+        template["platforms"][0]["installCommand"] = '"{file}" /quiet "{file}"'
         errors = validate_template(template, "test")
         self.assertIn("installCommand", field_errors(errors))
 
@@ -293,11 +548,29 @@ class TestPlatformValidation(unittest.TestCase):
         errors = validate_template(template, "test")
         self.assertIn("installMode", field_errors(errors))
 
-    def test_proton_prefix_requires_linux(self) -> None:
+    def test_proton_prefix_requires_linux_host(self) -> None:
+        """proton-prefix with implicit host (platform=windows) must fail."""
         template = make_valid_template()
         template["platforms"][0]["installMode"] = "proton-prefix"
         errors = validate_template(template, "test")
         self.assertIn("installMode", field_errors(errors))
+
+    def test_proton_prefix_rejects_explicit_windows_host(self) -> None:
+        template = make_valid_template()
+        template["platforms"][0]["hostPlatform"] = "windows"
+        template["platforms"][0]["installMode"] = "proton-prefix"
+        errors = validate_template(template, "test")
+        self.assertIn("installMode", field_errors(errors))
+
+    def test_proton_prefix_accepts_linux_host_for_windows_target(self) -> None:
+        """Windows game target + Linux host + proton-prefix is the correct Proton case."""
+        template = make_valid_template()
+        template["platforms"][0]["hostPlatform"] = "linux"
+        template["platforms"][0]["installMode"] = "proton-prefix"
+        template["platforms"][0]["detectionType"] = "proton-file"
+        template["platforms"][0]["detectionValue"] = "C:\\windows\\system32\\test.dll"
+        errors = validate_template(template, "test")
+        self.assertEqual(errors, [], f"unexpected errors: {errors}")
 
     def test_invalid_detection_type(self) -> None:
         template = make_valid_template()
@@ -311,18 +584,27 @@ class TestPlatformValidation(unittest.TestCase):
         errors = validate_template(template, "test")
         self.assertIn("detectionValue", field_errors(errors))
 
-    def test_registry_detection_requires_windows(self) -> None:
+    def test_registry_detection_requires_windows_host(self) -> None:
         template = make_valid_template()
-        template["platforms"][0]["platform"] = "linux"
+        template["platforms"][0]["hostPlatform"] = "linux"
         template["platforms"][0]["detectionType"] = "registry"
         errors = validate_template(template, "test")
         self.assertIn("detectionType", field_errors(errors))
 
-    def test_proton_file_detection_requires_linux(self) -> None:
+    def test_proton_file_detection_requires_linux_host(self) -> None:
         template = make_valid_template()
         template["platforms"][0]["detectionType"] = "proton-file"
         errors = validate_template(template, "test")
         self.assertIn("detectionType", field_errors(errors))
+
+    def test_proton_file_accepts_linux_host(self) -> None:
+        template = make_valid_template()
+        template["platforms"][0]["hostPlatform"] = "linux"
+        template["platforms"][0]["installMode"] = "proton-prefix"
+        template["platforms"][0]["detectionType"] = "proton-file"
+        template["platforms"][0]["detectionValue"] = "C:\\windows\\system32\\test.dll"
+        errors = validate_template(template, "test")
+        self.assertEqual(errors, [], f"unexpected errors: {errors}")
 
 
 class TestUniqueIds(unittest.TestCase):

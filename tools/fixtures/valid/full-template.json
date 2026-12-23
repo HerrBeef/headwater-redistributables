@@ -6,26 +6,28 @@
   "publisher": "Example Corp",
   "description": "A fully-specified example template with all optional fields set.",
   "category": "runtime",
-  "notes": "This template exercises every optional field for testing purposes.",
+  "notes": "This template exercises every optional field for testing purposes. Both platform entries target Windows game builds; hostPlatform distinguishes the host OS.",
   "platforms": [
     {
       "platform": "windows",
+      "hostPlatform": "windows",
       "sourceType": "url",
       "downloadUrl": "https://download.example.com/releases/runtime-2.1.0-win-x64.exe",
       "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       "size": 25600000,
-      "installCommand": "{file} /install /quiet /norestart",
+      "installCommand": "\"{file}\" /install /quiet /norestart",
       "installMode": "native",
       "detectionType": "file",
       "detectionValue": "C:\\Windows\\System32\\example_runtime.dll"
     },
     {
-      "platform": "linux",
+      "platform": "windows",
+      "hostPlatform": "linux",
       "sourceType": "url",
       "downloadUrl": "https://download.example.com/releases/runtime-2.1.0-win-x64.exe",
       "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       "size": 25600000,
-      "installCommand": "{file} /install /quiet /norestart",
+      "installCommand": "\"{file}\" /install /quiet /norestart",
       "installMode": "proton-prefix",
       "detectionType": "proton-file",
       "detectionValue": "C:\\windows\\system32\\example_runtime.dll"
