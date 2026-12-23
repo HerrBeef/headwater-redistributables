@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Parity tests: custom validator and JSON Schema must agree on every case.
 
-Run with: pip install jsonschema && python3 tools/test_schema_parity.py
+Run with: pip install jsonschema rfc3986-validator && python3 tools/test_schema_parity.py
 
 These tests catch drift between tools/validate.py (stdlib-only, used locally)
 and schema/template.schema.json (formal specification, validated in CI with
@@ -24,7 +24,7 @@ from validate import validate_template  # noqa: E402
 try:
     from jsonschema import Draft202012Validator, FormatChecker
 except ImportError:
-    print("error: jsonschema required. Install with: pip install jsonschema", file=sys.stderr)
+    print("error: jsonschema required. Install with: pip install jsonschema rfc3986-validator", file=sys.stderr)
     sys.exit(2)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -506,14 +506,14 @@ class TestSchemaParity(unittest.TestCase):
 
     # --- Cross-implementation regex compatibility ---
 
-    def test_schema_patterns_are_ecma262_compatible(self) -> None:
-        """Schema patterns must use ECMA-262 regex syntax, not Python-specific.
+    def test_schema_patterns_screened_for_python_specific_syntax(self) -> None:
+        """Screen schema patterns for known Python-specific regex constructs.
 
-        JSON Schema specifies ECMA-262 regex. Python-specific constructs like
-        \\A, \\Z, (?P<name>...) compile in Python's re module but fail or
-        misbehave in JavaScript's RegExp — breaking non-Python consumers.
-        This test scans every pattern in the schema for known Python-only
-        syntax and fails if found.
+        This is a blacklist screen, not a full ECMA-262 compatibility check.
+        The authoritative ECMA-262 validation is tools/check_ecma262_patterns.js,
+        which compiles every pattern with Node's RegExp in Unicode mode (run
+        in CI). This Python test catches common Python-only constructs
+        (\\A, \\Z, (?P<name>...) without requiring Node.js for local development.
         """
         import re as _re
 

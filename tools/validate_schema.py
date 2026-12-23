@@ -3,11 +3,13 @@
 
 This script is used in CI to catch drift between schema/template.schema.json
 and the dependency-free custom validator (tools/validate.py). It requires the
-third-party `jsonschema` package (pip install jsonschema), which is intentionally
-NOT a dependency of the custom validator — that remains stdlib-only for local use.
+third-party `jsonschema` package (pip install jsonschema rfc3986-validator),
+which is intentionally NOT a dependency of the custom validator — that remains
+stdlib-only for local use. The rfc3986-validator package registers the URI
+format checker needed for format: uri assertions.
 
 Usage:
-    pip install jsonschema
+    pip install jsonschema rfc3986-validator
     python3 tools/validate_schema.py [template.json ...]
     python3 tools/validate_schema.py --all
 """
@@ -21,7 +23,7 @@ from pathlib import Path
 try:
     from jsonschema import Draft202012Validator, FormatChecker
 except ImportError:
-    print("error: jsonschema package required. Install with: pip install jsonschema", file=sys.stderr)
+    print("error: jsonschema package required. Install with: pip install jsonschema rfc3986-validator", file=sys.stderr)
     sys.exit(2)
 
 

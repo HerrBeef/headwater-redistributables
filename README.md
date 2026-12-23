@@ -102,21 +102,24 @@ These are limitations of the current drop client executor, not of the template f
 Two complementary validators ensure templates are correct:
 
 1. **`tools/validate.py`** — dependency-free (Python 3 standard library only), used for local development. Enforces all documented constraints: field types, null checks, enum values, length bounds, patterns, cross-field rules, unique template IDs, and unique `(platform, hostPlatform)` pairs.
-2. **`tools/validate_schema.py`** — validates templates against `schema/template.schema.json` using the reference [`jsonschema`](https://python-jsonschema.readthedocs.io/) library (Draft 2020-12). Used in CI to catch drift between the schema and the custom validator. Requires `pip install jsonschema`.
+2. **`tools/validate_schema.py`** — validates templates against `schema/template.schema.json` using the reference [`jsonschema`](https://python-jsonschema.readthedocs.io/) library (Draft 2020-12). Used in CI to catch drift between the schema and the custom validator. Requires `pip install jsonschema rfc3986-validator` (the latter registers the URI format checker for `format: "uri"` assertions).
 
-The JSON Schema is the formal specification and includes conditional (`allOf`/`if`/`then`) rules for source-type requirements and host-platform consistency. `tools/test_schema_parity.py` verifies that both validators agree on a comprehensive set of valid and invalid cases.
+The JSON Schema is the formal specification and includes conditional (`allOf`/`if`/`then`) rules for source-type requirements and host-platform consistency. `tools/test_schema_parity.py` verifies that both validators agree on a comprehensive set of valid and invalid cases. `tools/check_ecma262_patterns.js` compiles every schema pattern with Node's `RegExp` in Unicode mode to verify ECMA-262 compatibility (JSON Schema specifies ECMA-262 regex; Python-specific constructs like `\A`/`\Z` would break JavaScript consumers).
 
 ```bash
 # Custom validator (stdlib only, no dependencies)
 python3 tools/validate.py --all --schema
 python3 tools/test_validate.py
 
-# Reference schema validation (requires: pip install jsonschema)
+# Reference schema validation (requires: pip install jsonschema rfc3986-validator)
 python3 tools/validate_schema.py --all
 python3 tools/test_schema_parity.py
+
+# ECMA-262 pattern compatibility (requires: Node.js)
+node tools/check_ecma262_patterns.js
 ```
 
-CI runs all four commands on every pull request and on pushes to `main`.
+CI runs all five commands on every pull request and on pushes to `main`.
 
 ### Validator parity — known gaps
 
@@ -129,7 +132,7 @@ A small number of rules differ between the two validators:
 **Schema-only** (the custom stdlib validator intentionally uses simpler checks):
 - **RFC 3986 URI format** — the schema's `format: "uri"` (asserted in CI via `rfc3986-validator`) catches invalid percent-encoding and other RFC violations that the custom validator's regex-only URL check (`\Ahttps://[^\s]+\Z`) does not. For example, `https://example.com/%zz` is rejected by the schema but accepted by the custom validator. CI installs `rfc3986-validator` and `tools/test_schema_parity.py` includes a test that fails if the URI checker is unavailable.
 
-All other rules are verified for parity in both directions by `tools/test_schema_parity.py` (69 tests).
+All other rules are verified for parity in both directions by `tools/test_schema_parity.py` (70 tests).
 
 ## Seed templates
 

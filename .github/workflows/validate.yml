@@ -44,3 +44,6 @@ jobs:
 
       - name: Run schema parity tests
         run: python3 tools/test_schema_parity.py
+
+      - name: Verify schema patterns compile as ECMA-262 (Node.js)
+        run: node tools/check_ecma262_patterns.js
