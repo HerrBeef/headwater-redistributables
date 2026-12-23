@@ -23,10 +23,10 @@
     },
     "id": {
       "type": "string",
-      "pattern": "^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$",
+      "pattern": "\\A[a-z0-9][a-z0-9-]{1,62}[a-z0-9]\\Z",
       "minLength": 3,
       "maxLength": 64,
-      "description": "Stable, unique template identifier. Lowercase alphanumeric and hyphens only. Used as the templateId when imported into drop."
+      "description": "Stable, unique template identifier. Lowercase alphanumeric and hyphens only. Used as the templateId when imported into drop. Uses \\A...\\Z absolute anchors to reject trailing newlines."
     },
     "name": {
       "type": "string",
@@ -105,13 +105,13 @@
           "downloadUrl": {
             "type": "string",
             "format": "uri",
-            "pattern": "^https://[^\\s]+$",
-            "description": "HTTPS URL to download the installer from. Required when sourceType is 'url'. Must be omitted otherwise. Must be lowercase https:// with a non-empty domain and no spaces. Prefer official vendor URLs."
+            "pattern": "\\Ahttps://[^\\s]+\\Z",
+            "description": "HTTPS URL to download the installer from. Required when sourceType is 'url'. Must be omitted otherwise. Must be lowercase https:// with a non-empty domain and no spaces. Prefer official vendor URLs. Uses \\A...\\Z absolute anchors to reject trailing newlines."
           },
           "sha256": {
             "type": "string",
-            "pattern": "^[a-fA-F0-9]{64}$",
-            "description": "SHA-256 hash of the installer file, as 64 hexadecimal characters. Strongly recommended for 'url' and 'server' sources — the drop client only verifies integrity when a hash is supplied. Omit if not yet verified."
+            "pattern": "\\A[a-fA-F0-9]{64}\\Z",
+            "description": "SHA-256 hash of the installer file, as 64 hexadecimal characters. Strongly recommended for 'url' and 'server' sources — the drop client only verifies integrity when a hash is supplied. Omit if not yet verified. Uses \\A...\\Z absolute anchors to reject trailing newlines."
           },
           "size": {
             "type": "integer",
@@ -122,8 +122,8 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2000,
-            "pattern": "^((?!\\{file\\}).)*\\{file\\}((?!\\{file\\}).)*$",
-            "description": "Command template used to install the redistributable. Must contain the {file} placeholder exactly once (enforced via pattern with negative lookahead). The placeholder is replaced with the local installer path at runtime. NOTE: the current drop Windows executor splits commands on whitespace without honoring shell quoting — paths with spaces are not yet supported client-side; a client fix is needed. For sourceType='manual' this field is informational — the client does not auto-execute it."
+            "pattern": "\\A((?!\\{file\\})[^\\r\\n])*\\{file\\}((?!\\{file\\})[^\\r\\n])*\\Z",
+            "description": "Command template used to install the redistributable. Must contain the {file} placeholder exactly once (enforced via pattern with negative lookahead). Must not contain newlines (CR or LF). Uses \\A...\\Z absolute anchors and [^\\r\\n] instead of . to reject all newline variants. The placeholder is replaced with the local installer path at runtime. NOTE: the current drop Windows executor splits commands on whitespace without honoring shell quoting — paths with spaces are not yet supported client-side; a client fix is needed. For sourceType='manual' this field is informational — the client does not auto-execute it."
           },
           "installMode": {
             "type": "string",

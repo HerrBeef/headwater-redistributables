@@ -36,8 +36,8 @@ jobs:
       - name: Run validator tests
         run: python3 tools/test_validate.py
 
-      - name: Install jsonschema for reference schema validation
-        run: pip install jsonschema
+      - name: Install jsonschema with URI format support
+        run: pip install jsonschema rfc3986-validator
 
       - name: Validate templates against JSON Schema (reference validator)
         run: python3 tools/validate_schema.py --all

@@ -120,12 +120,16 @@ CI runs all four commands on every pull request and on pushes to `main`.
 
 ### Validator parity — known gaps
 
-A small number of rules are enforced only by the custom validator because they are not expressible in Draft 2020-12 JSON Schema:
+A small number of rules differ between the two validators:
 
+**Custom-validator-only** (not expressible in Draft 2020-12 JSON Schema):
 - **Unique `(platform, hostPlatform)` pairs** within a template — cross-item uniqueness on a computed key is not expressible in JSON Schema.
 - **Unique template IDs across files** — a cross-file check, out of scope for a single-document schema.
 
-These are covered by `tools/test_validate.py` and excluded from the parity suite (see `CUSTOM_ONLY_FIXTURES` in `tools/test_schema_parity.py`). All other rules are verified for parity in both directions.
+**Schema-only** (the custom stdlib validator intentionally uses simpler checks):
+- **RFC 3986 URI format** — the schema's `format: "uri"` (asserted in CI via `rfc3986-validator`) catches invalid percent-encoding and other RFC violations that the custom validator's regex-only URL check (`\Ahttps://[^\s]+\Z`) does not. For example, `https://example.com/%zz` is rejected by the schema but accepted by the custom validator. CI installs `rfc3986-validator` and `tools/test_schema_parity.py` includes a test that fails if the URI checker is unavailable.
+
+All other rules are verified for parity in both directions by `tools/test_schema_parity.py` (69 tests).
 
 ## Seed templates
 

@@ -31,10 +31,14 @@ VALID_SOURCE_TYPES = {"server", "url", "manual"}
 VALID_INSTALL_MODES = {"native", "proton-prefix"}
 VALID_DETECTION_TYPES = {"file", "registry", "command", "proton-file"}
 
-TEMPLATE_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$")
-SHA256_PATTERN = re.compile(r"^[a-fA-F0-9]{64}$")
-# Case-sensitive, no spaces, non-empty domain — mirrors schema pattern ^https://[^\s]+$
-HTTPS_URL_PATTERN = re.compile(r"^https://[^\s]+$")
+# All patterns use \A...\Z (absolute start/end) instead of ^...$ because
+# Python's $ matches before a trailing newline, which would allow values
+# like "abc\n" to pass exact-match validation. \Z matches only at the
+# absolute end of the string.
+TEMPLATE_ID_PATTERN = re.compile(r"\A[a-z0-9][a-z0-9-]{1,62}[a-z0-9]\Z")
+SHA256_PATTERN = re.compile(r"\A[a-fA-F0-9]{64}\Z")
+# Case-sensitive, no spaces, non-empty domain — mirrors schema pattern
+HTTPS_URL_PATTERN = re.compile(r"\Ahttps://[^\s]+\Z")
 
 # Field bounds mirrored from schema/template.schema.json
 BOUNDS = {

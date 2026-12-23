@@ -423,6 +423,87 @@ class TestSchemaParity(unittest.TestCase):
         t["platforms"][0]["installCommand"] = '"{file}"\n/quiet'
         self.assert_parity("multiline installCommand", t, False)
 
+    # --- Trailing newline / carriage return regression tests ---
+    # Python's $ regex anchor matches before a trailing \n, and . matches \r.
+    # Both validators use \A...\Z absolute anchors and [^\r\n] to prevent this.
+
+    def test_invalid_install_command_trailing_lf(self) -> None:
+        t = make_base()
+        t["platforms"][0]["installCommand"] = '"{file}"\n'
+        self.assert_parity("installCommand trailing LF", t, False)
+
+    def test_invalid_install_command_embedded_cr(self) -> None:
+        t = make_base()
+        t["platforms"][0]["installCommand"] = '"{file}"\r/quiet'
+        self.assert_parity("installCommand embedded CR", t, False)
+
+    def test_invalid_install_command_trailing_crlf(self) -> None:
+        t = make_base()
+        t["platforms"][0]["installCommand"] = '"{file}"\r\n'
+        self.assert_parity("installCommand trailing CRLF", t, False)
+
+    def test_invalid_id_trailing_lf(self) -> None:
+        t = make_base()
+        t["id"] = "test-runtime\n"
+        self.assert_parity("id trailing LF", t, False)
+
+    def test_invalid_id_trailing_cr(self) -> None:
+        t = make_base()
+        t["id"] = "test-runtime\r"
+        self.assert_parity("id trailing CR", t, False)
+
+    def test_invalid_sha256_trailing_lf(self) -> None:
+        t = make_base()
+        t["platforms"][0]["sha256"] = "a" * 64 + "\n"
+        self.assert_parity("sha256 trailing LF", t, False)
+
+    def test_invalid_download_url_trailing_lf(self) -> None:
+        t = make_base()
+        t["platforms"][0]["sourceType"] = "url"
+        t["platforms"][0]["downloadUrl"] = "https://example.com/a.exe\n"
+        self.assert_parity("downloadUrl trailing LF", t, False)
+
+    def test_invalid_download_url_trailing_cr(self) -> None:
+        t = make_base()
+        t["platforms"][0]["sourceType"] = "url"
+        t["platforms"][0]["downloadUrl"] = "https://example.com/a.exe\r"
+        self.assert_parity("downloadUrl trailing CR", t, False)
+
+    # --- URI format checker availability ---
+
+    def test_uri_format_checker_available(self) -> None:
+        """CI must install rfc3986-validator so format: uri is actually asserted.
+
+        Without this package, FormatChecker has no 'uri' entry and the
+        schema's format keyword is silently ignored.
+        """
+        from jsonschema import FormatChecker
+
+        checker = FormatChecker()
+        self.assertIn(
+            "uri",
+            checker.checkers,
+            "URI format checker not available. Install rfc3986-validator: "
+            "pip install rfc3986-validator",
+        )
+
+    def test_uri_format_rejects_invalid_percent_encoding(self) -> None:
+        """The schema's format: uri (with rfc3986-validator) rejects bad % encoding.
+
+        NOTE: The custom stdlib validator uses regex-only URL validation and
+        does NOT replicate RFC 3986 percent-encoding checks. This is a
+        documented parity gap — the schema is stricter here. This test only
+        asserts the schema side; the custom side is expected to accept.
+        """
+        t = make_base()
+        t["platforms"][0]["sourceType"] = "url"
+        t["platforms"][0]["downloadUrl"] = "https://example.com/%zz"
+        schema_errors = list(self.validator.iter_errors(t))
+        self.assertTrue(
+            schema_errors,
+            "schema should reject invalid percent-encoding via format: uri",
+        )
+
     # --- Fixture parity: every fixture must agree between both validators ---
     #
     # Known gaps where JSON Schema cannot express a rule the custom validator
