@@ -44,7 +44,7 @@ Each template is a single JSON object describing one redistributable package. Th
 | `downloadUrl` | string | conditional | Required when `sourceType` is `url`. Must be a valid HTTPS URL. Must be omitted otherwise. Prefer official vendor URLs. |
 | `sha256` | string | no | SHA-256 of the installer (64 hex characters). **Strongly recommended** for `url` and `server` sources — the drop client only verifies integrity when a hash is supplied. Omit if not yet verified. |
 | `size` | integer | no | File size in bytes. Used for display purposes. |
-| `installCommand` | string | yes | Command template. The placeholder `{file}` is replaced with the local installer path at runtime and must appear exactly once. **Quote the placeholder** (e.g. `"{file}" /quiet`) when the installer path may contain spaces. For `sourceType: "manual"` this field is informational — the client does not auto-execute it. |
+| `installCommand` | string | yes | Command template. The placeholder `{file}` is replaced with the local installer path at runtime and must appear exactly once. Quoting (`"{file}"`) is recommended for forward-compatibility, but see the executor limitation below. For `sourceType: "manual"` this field is informational — the client does not auto-execute it. |
 | `installMode` | string | yes | `native` (run directly on the host) or `proton-prefix` (run inside a Proton prefix; only valid when the effective host platform is `linux`). |
 | `detectionType` | string | yes | `file`, `registry`, `command`, or `proton-file`. Make detection as specific as possible to avoid false positives from related packages. |
 | `detectionValue` | string | yes | Interpreted according to `detectionType`: a file path, a registry key path, a command, or a Windows-style path inside the Proton prefix. |
@@ -63,7 +63,7 @@ Example: a Visual C++ redistributable needed by a Windows game has two entries �
 | `windows` | `windows` | `native` | Windows game on a Windows PC: install natively |
 | `windows` | `linux` | `proton-prefix` | Windows game on Linux: install inside the Proton prefix |
 
-> **Known integration gap:** the current drop client resolves platform configs by game target platform only (exact match on `platform`), and its data model allows one config per platform. Host-specific resolution (selecting the right entry based on the host OS) requires corresponding changes in drop's client and server. This template format expresses the full picture; the drop integration is tracked as a follow-up. See [HerrBeef/drop#42](https://github.com/HerrBeef/drop/issues/42).
+> **Integration status — format-only, not yet importable:** The `hostPlatform` field and seed templates containing multiple entries with the same `platform` are **format-only at this time**. The current drop data model has no `hostPlatform` field and enforces `@@unique([redistributableId, platform])` (one config per platform), so templates with two entries for the same target platform cannot be stored or resolved by drop today. The drop client also resolves configs by exact match on `platform` only. Importing these seeds into drop requires coordinated schema, API, and client changes in [HerrBeef/drop](https://github.com/HerrBeef/drop) — tracked under the redistributable handoff at [HerrBeef/drop#126](https://github.com/HerrBeef/drop/issues/126). Until then, treat the multi-entry seeds as the format specification for what drop should support, not as immediately importable content.
 
 ### Consistency rules enforced by the validator
 
@@ -80,6 +80,13 @@ Example: a Visual C++ redistributable needed by a Windows game has two entries �
 - Each `(platform, effective hostPlatform)` pair may appear at most once per template.
 - All required fields must be present, non-null, and of the correct type. Field length bounds mirror the JSON Schema.
 
+### Known client-side limitations (require drop changes)
+
+These are limitations of the current drop client executor, not of the template format. They are documented here so template authors know what to expect:
+
+- **Windows command parsing:** the drop Windows executor runs non-MSIexec commands via `command.split_whitespace()`, which does not honor shell quoting. An installer path containing spaces (e.g. `C:\Users\Test User\installer.exe`) is split into multiple arguments regardless of whether `{file}` is quoted in the template. Quoted placeholders (`"{file}"`) are used in the seed templates as forward-looking good practice, but a coordinated client fix (structured argv or a real Windows command-line parser) is required before paths with spaces work correctly. This needs a drop client change and integration test.
+- **Host-specific resolution:** see [Integration status](#platform-vs-hostplatform) above — `hostPlatform` is format-only until drop's data model and resolver support it.
+
 ## Trust model
 
 **Templates are executable content.** The `installCommand` field contains arbitrary commands that the drop client executes on the user's machine when Auto install behavior is enabled. Treat templates with the same scrutiny as any code contribution.
@@ -92,23 +99,33 @@ Example: a Visual C++ redistributable needed by a Windows game has two entries �
 
 ## Validation
 
-The validator is dependency-free (Python 3 standard library only). It enforces the documented constraints directly — field types, null checks, enum values, length bounds, patterns, and cross-field rules — mirroring `schema/template.schema.json`. The schema file is the formal specification; the Python script is the executable check used in CI. (Full JSON Schema meta-validation would require a third-party library, which this repository intentionally avoids.)
+Two complementary validators ensure templates are correct:
+
+1. **`tools/validate.py`** — dependency-free (Python 3 standard library only), used for local development. Enforces all documented constraints: field types, null checks, enum values, length bounds, patterns, cross-field rules, unique template IDs, and unique `(platform, hostPlatform)` pairs.
+2. **`tools/validate_schema.py`** — validates templates against `schema/template.schema.json` using the reference [`jsonschema`](https://python-jsonschema.readthedocs.io/) library (Draft 2020-12). Used in CI to catch drift between the schema and the custom validator. Requires `pip install jsonschema`.
+
+The JSON Schema is the formal specification and includes conditional (`allOf`/`if`/`then`) rules for source-type requirements and host-platform consistency. `tools/test_schema_parity.py` verifies that both validators agree on a comprehensive set of valid and invalid cases.
 
 ```bash
-# Validate all templates in templates/
-python3 tools/validate.py --all
-
-# Validate specific files
-python3 tools/validate.py templates/microsoft-vcpp-2015-2022-x64.json
-
-# Also check that the JSON Schema file itself is valid JSON
+# Custom validator (stdlib only, no dependencies)
 python3 tools/validate.py --all --schema
-
-# Run the validator's unit tests
 python3 tools/test_validate.py
+
+# Reference schema validation (requires: pip install jsonschema)
+python3 tools/validate_schema.py --all
+python3 tools/test_schema_parity.py
 ```
 
-CI runs the same commands on every pull request and on pushes to `main`.
+CI runs all four commands on every pull request and on pushes to `main`.
+
+### Validator parity — known gaps
+
+A small number of rules are enforced only by the custom validator because they are not expressible in Draft 2020-12 JSON Schema:
+
+- **Unique `(platform, hostPlatform)` pairs** within a template — cross-item uniqueness on a computed key is not expressible in JSON Schema.
+- **Unique template IDs across files** — a cross-file check, out of scope for a single-document schema.
+
+These are covered by `tools/test_validate.py` and excluded from the parity suite (see `CUSTOM_ONLY_FIXTURES` in `tools/test_schema_parity.py`). All other rules are verified for parity in both directions.
 
 ## Seed templates
 

@@ -8,10 +8,12 @@ Usage:
 
 Exit code 0 means all templates are valid; 1 means at least one error was found.
 
-Note: this validator enforces the documented constraints directly rather than
-implementing the full JSON Schema specification. Field bounds (minLength,
-maxLength, patterns) mirror schema/template.schema.json. The schema file is
-the formal specification; this script is the executable check used in CI.
+This validator enforces the same constraints as schema/template.schema.json,
+including the conditional (allOf/if/then) rules. CI additionally validates
+templates against the schema with the reference `jsonschema` library to catch
+any drift between the two. Field bounds (minLength, maxLength, patterns)
+mirror the schema. The schema file is the formal specification; this script
+is the dependency-free executable check for local use.
 """
 
 from __future__ import annotations
@@ -43,6 +45,7 @@ BOUNDS = {
     "notes": (0, 4000),
     "installCommand": (1, 2000),
     "detectionValue": (1, 2000),
+    "objectId": (1, None),
 }
 
 REQUIRED_TOP_LEVEL_FIELDS = {
@@ -100,19 +103,23 @@ def _is_int(value: object) -> bool:
 def _check_string_field(
     errors: list[ValidationError],
     path: str,
+    data: dict,
     field: str,
-    value: object,
     *,
     required: bool,
 ) -> str | None:
-    """Validate a string field. Returns the string value or None if invalid.
+    """Validate a string field in `data`. Returns the string value or None.
 
-    Appends errors for: null when required, wrong type, empty/blank when
-    required, and bounds violations (mirroring the JSON Schema).
+    Semantics match JSON Schema: an absent optional field is valid; a present
+    field (even optional) must not be null and must be a string within bounds.
     """
-    if value is None:
+    if field not in data:
         if required:
-            errors.append(_err(path, field, "must not be null"))
+            errors.append(_err(path, field, "missing required field"))
+        return None
+    value = data[field]
+    if value is None:
+        errors.append(_err(path, field, "must not be null"))
         return None
     if not _is_str(value):
         errors.append(
@@ -135,16 +142,24 @@ def _check_string_field(
 def _check_enum_field(
     errors: list[ValidationError],
     path: str,
+    data: dict,
     field: str,
-    value: object,
     valid_values: set[str],
     *,
     required: bool,
 ) -> str | None:
-    """Validate an enum field. Returns the string value or None if invalid."""
-    if value is None:
+    """Validate an enum field in `data`. Returns the string value or None.
+
+    Semantics match JSON Schema: an absent optional field is valid; a present
+    field (even optional) must not be null and must be a valid enum value.
+    """
+    if field not in data:
         if required:
-            errors.append(_err(path, field, "must not be null"))
+            errors.append(_err(path, field, "missing required field"))
+        return None
+    value = data[field]
+    if value is None:
+        errors.append(_err(path, field, "must not be null"))
         return None
     if not _is_str(value):
         errors.append(
@@ -166,16 +181,15 @@ def validate_template(data: object, path: str) -> list[ValidationError]:
     if not isinstance(data, dict):
         return [_err(path, "<root>", "template must be a JSON object")]
 
-    # --- Top-level fields: presence ---
-    for field in sorted(REQUIRED_TOP_LEVEL_FIELDS - set(data.keys())):
-        errors.append(_err(path, field, "missing required field"))
-
+    # --- Unknown top-level fields ---
     for field in sorted(set(data.keys()) - REQUIRED_TOP_LEVEL_FIELDS - OPTIONAL_TOP_LEVEL_FIELDS):
         errors.append(_err(path, field, "unknown field"))
 
     # --- schemaVersion: must be integer 1 (not null, not bool, not float, not string) ---
-    schema_version = data.get("schemaVersion")
-    if "schemaVersion" in data:
+    if "schemaVersion" not in data:
+        errors.append(_err(path, "schemaVersion", "missing required field"))
+    else:
+        schema_version = data["schemaVersion"]
         if schema_version is None:
             errors.append(_err(path, "schemaVersion", "must not be null"))
         elif not _is_int(schema_version):
@@ -188,7 +202,7 @@ def validate_template(data: object, path: str) -> list[ValidationError]:
             )
 
     # --- id: string, pattern, bounds ---
-    template_id = _check_string_field(errors, path, "id", data.get("id"), required=True)
+    template_id = _check_string_field(errors, path, data, "id", required=True)
     if template_id is not None and not TEMPLATE_ID_PATTERN.match(template_id):
         errors.append(
             _err(
@@ -201,16 +215,19 @@ def validate_template(data: object, path: str) -> list[ValidationError]:
 
     # --- Simple required string fields ---
     for field in ("name", "version", "publisher", "description"):
-        _check_string_field(errors, path, field, data.get(field), required=True)
+        _check_string_field(errors, path, data, field, required=True)
 
-    # --- Optional notes ---
-    _check_string_field(errors, path, "notes", data.get("notes"), required=False)
+    # --- Optional notes (null rejected when present, matching the schema) ---
+    _check_string_field(errors, path, data, "notes", required=False)
 
     # --- category enum ---
-    _check_enum_field(errors, path, "category", data.get("category"), VALID_CATEGORIES, required=True)
+    _check_enum_field(errors, path, data, "category", VALID_CATEGORIES, required=True)
 
     # --- Platforms ---
-    platforms = data.get("platforms")
+    if "platforms" not in data:
+        errors.append(_err(path, "platforms", "missing required field"))
+        return errors
+    platforms = data["platforms"]
     if platforms is None:
         errors.append(_err(path, "platforms", "must not be null"))
         return errors
@@ -237,23 +254,19 @@ def _validate_platform(
     if not isinstance(entry, dict):
         return [_err(path, "<root>", "platform entry must be a JSON object")]
 
-    for field in sorted(REQUIRED_PLATFORM_FIELDS - set(entry.keys())):
-        errors.append(_err(path, field, "missing required field"))
-
     for field in sorted(set(entry.keys()) - REQUIRED_PLATFORM_FIELDS - OPTIONAL_PLATFORM_FIELDS):
         errors.append(_err(path, field, "unknown field"))
 
     # Platform (game target platform) — required enum
     platform = _check_enum_field(
-        errors, path, "platform", entry.get("platform"), VALID_PLATFORMS, required=True
+        errors, path, entry, "platform", VALID_PLATFORMS, required=True
     )
 
     # hostPlatform — optional enum; defaults to platform when omitted.
     # Separates the game target platform from the host OS where installation
     # runs (e.g. a Windows game installed via Proton on a Linux host).
-    host_platform_raw = entry.get("hostPlatform")
     host_platform = _check_enum_field(
-        errors, path, "hostPlatform", host_platform_raw, VALID_PLATFORMS, required=False
+        errors, path, entry, "hostPlatform", VALID_PLATFORMS, required=False
     )
     effective_host = host_platform if host_platform is not None else platform
 
@@ -274,58 +287,55 @@ def _validate_platform(
 
     # Source type — required enum
     source_type = _check_enum_field(
-        errors, path, "sourceType", entry.get("sourceType"), VALID_SOURCE_TYPES, required=True
+        errors, path, entry, "sourceType", VALID_SOURCE_TYPES, required=True
     )
 
-    # Source-specific fields
-    object_id = entry.get("objectId")
-    download_url = entry.get("downloadUrl")
+    # Source-specific fields. Presence is checked by key, not truthiness:
+    # an empty string or null still counts as "present" for omit rules,
+    # matching JSON Schema semantics.
+    has_object_id = "objectId" in entry
+    has_download_url = "downloadUrl" in entry
 
-    if object_id is not None and not _is_str(object_id):
-        errors.append(_err(path, "objectId", f"must be a string; got {type(object_id).__name__}"))
-        object_id = None
-    if download_url is not None and not _is_str(download_url):
-        errors.append(_err(path, "downloadUrl", f"must be a string; got {type(download_url).__name__}"))
-        download_url = None
+    object_id = _check_string_field(errors, path, entry, "objectId", required=False)
+    download_url = _check_string_field(errors, path, entry, "downloadUrl", required=False)
 
     if source_type == "server":
-        if not object_id:
+        if not has_object_id:
             errors.append(_err(path, "objectId", "required when sourceType is 'server'"))
-        if download_url:
+        if has_download_url:
             errors.append(_err(path, "downloadUrl", "must be omitted when sourceType is 'server'"))
     elif source_type == "url":
-        if not download_url:
+        if not has_download_url:
             errors.append(_err(path, "downloadUrl", "required when sourceType is 'url'"))
-        if object_id:
+        if has_object_id:
             errors.append(_err(path, "objectId", "must be omitted when sourceType is 'url'"))
     elif source_type == "manual":
-        if object_id:
+        if has_object_id:
             errors.append(_err(path, "objectId", "must be omitted when sourceType is 'manual'"))
-        if download_url:
+        if has_download_url:
             errors.append(_err(path, "downloadUrl", "must be omitted when sourceType is 'manual'"))
 
     if download_url is not None and not HTTPS_URL_PATTERN.match(download_url):
         errors.append(_err(path, "downloadUrl", "must be a valid HTTPS URL"))
 
-    # SHA-256 format
-    sha256 = entry.get("sha256")
-    if sha256 is not None:
-        if not _is_str(sha256):
-            errors.append(_err(path, "sha256", f"must be a string; got {type(sha256).__name__}"))
-        elif not SHA256_PATTERN.match(sha256):
-            errors.append(_err(path, "sha256", "must be exactly 64 hexadecimal characters"))
+    # SHA-256 format (null rejected when present, matching the schema)
+    sha256 = _check_string_field(errors, path, entry, "sha256", required=False)
+    if sha256 is not None and not SHA256_PATTERN.match(sha256):
+        errors.append(_err(path, "sha256", "must be exactly 64 hexadecimal characters"))
 
-    # Size: positive integer (not bool)
-    size = entry.get("size")
-    if size is not None:
-        if not _is_int(size):
+    # Size: positive integer (not bool, not null when present)
+    if "size" in entry:
+        size = entry["size"]
+        if size is None:
+            errors.append(_err(path, "size", "must not be null"))
+        elif not _is_int(size):
             errors.append(_err(path, "size", f"must be an integer; got {type(size).__name__}"))
         elif size < 1:
             errors.append(_err(path, "size", "must be a positive integer (bytes)"))
 
     # Install command: non-empty string, bounds, {file} exactly once
     install_command = _check_string_field(
-        errors, path, "installCommand", entry.get("installCommand"), required=True
+        errors, path, entry, "installCommand", required=True
     )
     if install_command is not None:
         count = install_command.count(FILE_PLACEHOLDER)
@@ -344,7 +354,7 @@ def _validate_platform(
 
     # Install mode — required enum
     install_mode = _check_enum_field(
-        errors, path, "installMode", entry.get("installMode"), VALID_INSTALL_MODES, required=True
+        errors, path, entry, "installMode", VALID_INSTALL_MODES, required=True
     )
 
     # proton-prefix only works on a Linux host
@@ -355,18 +365,18 @@ def _validate_platform(
                 "installMode",
                 f"'proton-prefix' is only valid on a Linux host; "
                 f"effective host platform is {effective_host!r} "
-                f"(platform={platform!r}, hostPlatform={host_platform_raw!r})",
+                f"(platform={platform!r}, hostPlatform={entry.get('hostPlatform')!r})",
             )
         )
 
     # Detection type — required enum
     detection_type = _check_enum_field(
-        errors, path, "detectionType", entry.get("detectionType"), VALID_DETECTION_TYPES, required=True
+        errors, path, entry, "detectionType", VALID_DETECTION_TYPES, required=True
     )
 
     # Detection value — required non-empty string
     _check_string_field(
-        errors, path, "detectionValue", entry.get("detectionValue"), required=True
+        errors, path, entry, "detectionValue", required=True
     )
 
     # registry detection only works on a Windows host

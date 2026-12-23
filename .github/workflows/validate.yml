@@ -30,8 +30,17 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Validate templates and schema syntax
+      - name: Validate templates (custom validator, stdlib only)
         run: python3 tools/validate.py --all --schema
 
       - name: Run validator tests
         run: python3 tools/test_validate.py
+
+      - name: Install jsonschema for reference schema validation
+        run: pip install jsonschema
+
+      - name: Validate templates against JSON Schema (reference validator)
+        run: python3 tools/validate_schema.py --all
+
+      - name: Run schema parity tests
+        run: python3 tools/test_schema_parity.py

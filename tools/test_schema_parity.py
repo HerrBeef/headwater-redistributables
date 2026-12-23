@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+"""Parity tests: custom validator and JSON Schema must agree on every case.
+
+Run with: pip install jsonschema && python3 tools/test_schema_parity.py
+
+These tests catch drift between tools/validate.py (stdlib-only, used locally)
+and schema/template.schema.json (formal specification, validated in CI with
+the reference jsonschema library). Every case is checked in both directions:
+if one validator accepts, the other must accept; if one rejects, the other
+must reject.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from validate import validate_template  # noqa: E402
+
+try:
+    from jsonschema import Draft202012Validator
+except ImportError:
+    print("error: jsonschema required. Install with: pip install jsonschema", file=sys.stderr)
+    sys.exit(2)
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCHEMA_PATH = REPO_ROOT / "schema" / "template.schema.json"
+FIXTURES_DIR = REPO_ROOT / "tools" / "fixtures"
+TEMPLATES_DIR = REPO_ROOT / "templates"
+
+
+def make_base() -> dict:
+    return {
+        "schemaVersion": 1,
+        "id": "test-runtime",
+        "name": "Test Runtime",
+        "version": "1.0.0",
+        "publisher": "Test Publisher",
+        "description": "A test redistributable runtime.",
+        "category": "runtime",
+        "platforms": [
+            {
+                "platform": "windows",
+                "sourceType": "manual",
+                "installCommand": '"{file}" /quiet',
+                "installMode": "native",
+                "detectionType": "file",
+                "detectionValue": "C:\\Windows\\System32\\test.dll",
+            }
+        ],
+    }
+
+
+def clone(template: dict) -> dict:
+    return json.loads(json.dumps(template))
+
+
+class TestSchemaParity(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        Draft202012Validator.check_schema(cls.schema)
+        cls.validator = Draft202012Validator(cls.schema)
+
+    def assert_parity(self, name: str, data: object, expected_valid: bool) -> None:
+        custom_errors = validate_template(data, name)
+        custom_valid = len(custom_errors) == 0
+        schema_errors = list(self.validator.iter_errors(data))
+        schema_valid = len(schema_errors) == 0
+
+        self.assertEqual(
+            custom_valid,
+            schema_valid,
+            f"{name}: custom={'valid' if custom_valid else 'invalid'} "
+            f"but schema={'valid' if schema_valid else 'invalid'}. "
+            f"custom errors: {[str(e) for e in custom_errors]}, "
+            f"schema errors: {[e.message for e in schema_errors]}",
+        )
+        self.assertEqual(
+            custom_valid,
+            expected_valid,
+            f"{name}: expected {'valid' if expected_valid else 'invalid'}, "
+            f"got {'valid' if custom_valid else 'invalid'}",
+        )
+
+    # --- Valid cases: both must accept ---
+
+    def test_valid_base(self) -> None:
+        self.assert_parity("valid base", make_base(), True)
+
+    def test_valid_with_all_optionals(self) -> None:
+        t = make_base()
+        t["notes"] = "Some notes."
+        t["platforms"][0]["hostPlatform"] = "windows"
+        t["platforms"][0]["sha256"] = "a" * 64
+        t["platforms"][0]["size"] = 12345
+        self.assert_parity("valid with optionals", t, True)
+
+    def test_valid_url_source(self) -> None:
+        t = make_base()
+        t["platforms"][0]["sourceType"] = "url"
+        t["platforms"][0]["downloadUrl"] = "https://example.com/installer.exe"
+        self.assert_parity("valid url source", t, True)
+
+    def test_valid_server_source(self) -> None:
+        t = make_base()
+        t["platforms"][0]["sourceType"] = "server"
+        t["platforms"][0]["objectId"] = "abc-123"
+        self.assert_parity("valid server source", t, True)
+
+    def test_valid_proton_config(self) -> None:
+        t = make_base()
+        t["platforms"][0]["hostPlatform"] = "linux"
+        t["platforms"][0]["installMode"] = "proton-prefix"
+        t["platforms"][0]["detectionType"] = "proton-file"
+        t["platforms"][0]["detectionValue"] = "C:\\windows\\system32\\test.dll"
+        self.assert_parity("valid proton config", t, True)
+
+    def test_valid_linux_native(self) -> None:
+        t = make_base()
+        t["platforms"][0]["platform"] = "linux"
+        t["platforms"][0]["detectionValue"] = "/usr/lib/test.so"
+        self.assert_parity("valid linux native", t, True)
+
+    def test_valid_registry_detection(self) -> None:
+        t = make_base()
+        t["platforms"][0]["detectionType"] = "registry"
+        t["platforms"][0]["detectionValue"] = "HKLM\\SOFTWARE\\Test"
+        self.assert_parity("valid registry detection", t, True)
+
+    def test_valid_same_target_two_hosts(self) -> None:
+        t = make_base()
+        t["platforms"] = [
+            {
+                "platform": "windows",
+                "hostPlatform": "windows",
+                "sourceType": "manual",
+                "installCommand": '"{file}" /q',
+                "installMode": "native",
+                "detectionType": "registry",
+                "detectionValue": "HKLM\\SOFTWARE\\Test",
+            },
+            {
+                "platform": "windows",
+                "hostPlatform": "linux",
+                "sourceType": "manual",
+                "installCommand": '"{file}" /q',
+                "installMode": "proton-prefix",
+                "detectionType": "proton-file",
+                "detectionValue": "C:\\windows\\system32\\test.dll",
+            },
+        ]
+        self.assert_parity("valid same target two hosts", t, True)
+
+    # --- Invalid cases: both must reject ---
+
+    def test_invalid_url_without_download_url(self) -> None:
+        t = make_base()
+        t["platforms"][0]["sourceType"] = "url"
+        self.assert_parity("url without downloadUrl", t, False)
+
+    def test_invalid_url_with_object_id(self) -> None:
+        t = make_base()
+        t["platforms"][0]["sourceType"] = "url"
+        t["platforms"][0]["downloadUrl"] = "https://example.com/a.exe"
+        t["platforms"][0]["objectId"] = "abc"
+        self.assert_parity("url with objectId", t, False)
+
+    def test_invalid_server_without_object_id(self) -> None:
+        t = make_base()
+        t["platforms"][0]["sourceType"] = "server"
+        self.assert_parity("server without objectId", t, False)
+
+    def test_invalid_server_with_download_url(self) -> None:
+        t = make_base()
+        t["platforms"][0]["sourceType"] = "server"
+        t["platforms"][0]["objectId"] = "abc"
+        t["platforms"][0]["downloadUrl"] = "https://example.com/a.exe"
+        self.assert_parity("server with downloadUrl", t, False)
+
+    def test_invalid_manual_with_object_id(self) -> None:
+        t = make_base()
+        t["platforms"][0]["objectId"] = "abc"
+        self.assert_parity("manual with objectId", t, False)
+
+    def test_invalid_manual_with_download_url(self) -> None:
+        t = make_base()
+        t["platforms"][0]["downloadUrl"] = "https://example.com/a.exe"
+        self.assert_parity("manual with downloadUrl", t, False)
+
+    def test_invalid_proton_prefix_implicit_windows_host(self) -> None:
+        t = make_base()
+        t["platforms"][0]["installMode"] = "proton-prefix"
+        self.assert_parity("proton-prefix implicit windows host", t, False)
+
+    def test_invalid_proton_prefix_explicit_windows_host(self) -> None:
+        t = make_base()
+        t["platforms"][0]["hostPlatform"] = "windows"
+        t["platforms"][0]["installMode"] = "proton-prefix"
+        self.assert_parity("proton-prefix explicit windows host", t, False)
+
+    def test_invalid_registry_on_linux_host(self) -> None:
+        t = make_base()
+        t["platforms"][0]["hostPlatform"] = "linux"
+        t["platforms"][0]["detectionType"] = "registry"
+        self.assert_parity("registry on linux host", t, False)
+
+    def test_invalid_proton_file_on_windows_host(self) -> None:
+        t = make_base()
+        t["platforms"][0]["detectionType"] = "proton-file"
+        self.assert_parity("proton-file on windows host", t, False)
+
+    def test_invalid_notes_null(self) -> None:
+        t = make_base()
+        t["notes"] = None
+        self.assert_parity("notes=null", t, False)
+
+    def test_invalid_host_platform_null(self) -> None:
+        t = make_base()
+        t["platforms"][0]["hostPlatform"] = None
+        self.assert_parity("hostPlatform=null", t, False)
+
+    def test_invalid_sha256_null(self) -> None:
+        t = make_base()
+        t["platforms"][0]["sha256"] = None
+        self.assert_parity("sha256=null", t, False)
+
+    def test_invalid_size_null(self) -> None:
+        t = make_base()
+        t["platforms"][0]["size"] = None
+        self.assert_parity("size=null", t, False)
+
+    def test_invalid_object_id_empty(self) -> None:
+        t = make_base()
+        t["platforms"][0]["sourceType"] = "server"
+        t["platforms"][0]["objectId"] = ""
+        self.assert_parity("objectId empty string", t, False)
+
+    def test_invalid_object_id_null(self) -> None:
+        t = make_base()
+        t["platforms"][0]["sourceType"] = "server"
+        t["platforms"][0]["objectId"] = None
+        self.assert_parity("objectId=null", t, False)
+
+    def test_invalid_download_url_null(self) -> None:
+        t = make_base()
+        t["platforms"][0]["sourceType"] = "url"
+        t["platforms"][0]["downloadUrl"] = None
+        self.assert_parity("downloadUrl=null", t, False)
+
+    def test_invalid_download_url_http(self) -> None:
+        t = make_base()
+        t["platforms"][0]["sourceType"] = "url"
+        t["platforms"][0]["downloadUrl"] = "http://insecure.example.com/a.exe"
+        self.assert_parity("downloadUrl http", t, False)
+
+    def test_invalid_sha256_format(self) -> None:
+        t = make_base()
+        t["platforms"][0]["sha256"] = "not-a-valid-hash"
+        self.assert_parity("sha256 bad format", t, False)
+
+    def test_invalid_size_zero(self) -> None:
+        t = make_base()
+        t["platforms"][0]["size"] = 0
+        self.assert_parity("size=0", t, False)
+
+    def test_invalid_size_negative(self) -> None:
+        t = make_base()
+        t["platforms"][0]["size"] = -1
+        self.assert_parity("size=-1", t, False)
+
+    def test_invalid_name_too_long(self) -> None:
+        t = make_base()
+        t["name"] = "A" * 201
+        self.assert_parity("name 201 chars", t, False)
+
+    def test_invalid_description_too_long(self) -> None:
+        t = make_base()
+        t["description"] = "A" * 2001
+        self.assert_parity("description 2001 chars", t, False)
+
+    def test_invalid_id_pattern(self) -> None:
+        t = make_base()
+        t["id"] = "INVALID_ID"
+        self.assert_parity("id bad pattern", t, False)
+
+    def test_invalid_schema_version(self) -> None:
+        t = make_base()
+        t["schemaVersion"] = 2
+        self.assert_parity("schemaVersion=2", t, False)
+
+    def test_invalid_category(self) -> None:
+        t = make_base()
+        t["category"] = "bogus"
+        self.assert_parity("category bogus", t, False)
+
+    def test_invalid_platform_value(self) -> None:
+        t = make_base()
+        t["platforms"][0]["platform"] = "freebsd"
+        self.assert_parity("platform freebsd", t, False)
+
+    def test_invalid_host_platform_value(self) -> None:
+        t = make_base()
+        t["platforms"][0]["hostPlatform"] = "freebsd"
+        self.assert_parity("hostPlatform freebsd", t, False)
+
+    def test_invalid_source_type(self) -> None:
+        t = make_base()
+        t["platforms"][0]["sourceType"] = "ftp"
+        self.assert_parity("sourceType ftp", t, False)
+
+    def test_invalid_install_mode(self) -> None:
+        t = make_base()
+        t["platforms"][0]["installMode"] = "wine"
+        self.assert_parity("installMode wine", t, False)
+
+    def test_invalid_detection_type(self) -> None:
+        t = make_base()
+        t["platforms"][0]["detectionType"] = "magic"
+        self.assert_parity("detectionType magic", t, False)
+
+    def test_invalid_missing_file_placeholder(self) -> None:
+        # Schema pattern requires {file}; custom validator requires exactly once.
+        t = make_base()
+        t["platforms"][0]["installCommand"] = "installer.exe /quiet"
+        self.assert_parity("missing {file} placeholder", t, False)
+
+    def test_invalid_unknown_top_level_field(self) -> None:
+        t = make_base()
+        t["bogus"] = True
+        self.assert_parity("unknown top-level field", t, False)
+
+    def test_invalid_unknown_platform_field(self) -> None:
+        t = make_base()
+        t["platforms"][0]["bogus"] = 1
+        self.assert_parity("unknown platform field", t, False)
+
+    def test_invalid_empty_platforms(self) -> None:
+        t = make_base()
+        t["platforms"] = []
+        self.assert_parity("empty platforms", t, False)
+
+    def test_invalid_empty_detection_value(self) -> None:
+        t = make_base()
+        t["platforms"][0]["detectionValue"] = ""
+        self.assert_parity("empty detectionValue", t, False)
+
+    # --- Fixture parity: every fixture must agree between both validators ---
+    #
+    # Known gaps where JSON Schema cannot express a rule the custom validator
+    # enforces (documented in README "Validator parity" section):
+    #   - Duplicate (platform, hostPlatform) detection: cross-item uniqueness
+    #     on a computed key is not expressible in Draft 2020-12.
+    #   - Unique template IDs across files: cross-file check, out of scope for
+    #     a single-document schema.
+    # Fixtures covering only these rules are verified against the custom
+    # validator alone.
+
+    CUSTOM_ONLY_FIXTURES = {"duplicate-platform.json"}
+
+    def test_fixture_parity(self) -> None:
+        for category, expected_valid in (("valid", True), ("invalid", False)):
+            fixture_dir = FIXTURES_DIR / category
+            for fixture in sorted(fixture_dir.glob("*.json")):
+                with self.subTest(fixture=f"{category}/{fixture.name}"):
+                    data = json.loads(fixture.read_text(encoding="utf-8"))
+                    if fixture.name in self.CUSTOM_ONLY_FIXTURES:
+                        custom_errors = validate_template(data, fixture.name)
+                        self.assertEqual(
+                            len(custom_errors) == 0,
+                            expected_valid,
+                            f"{fixture.name}: custom validator mismatch",
+                        )
+                        continue
+                    self.assert_parity(f"fixture {category}/{fixture.name}", data, expected_valid)
+
+    def test_seed_template_parity(self) -> None:
+        for template in sorted(TEMPLATES_DIR.glob("*.json")):
+            with self.subTest(template=template.name):
+                data = json.loads(template.read_text(encoding="utf-8"))
+                self.assert_parity(f"seed {template.name}", data, True)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
