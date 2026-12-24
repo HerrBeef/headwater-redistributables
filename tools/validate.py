@@ -23,13 +23,15 @@ import re
 import sys
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 VALID_CATEGORIES = {"runtime", "driver", "library", "tool", "other"}
 VALID_PLATFORMS = {"windows", "linux", "macos"}
 VALID_SOURCE_TYPES = {"server", "url", "manual"}
 VALID_INSTALL_MODES = {"native", "proton-prefix"}
 VALID_DETECTION_TYPES = {"file", "registry", "command", "proton-file"}
+VALID_PACKAGE_FORMATS = {"tar", "deb", "rpm", "appimage"}
+BUILTIN_DETECTION_TYPES = {"file", "command"}
 
 # All patterns use \A...\Z (absolute start/end) instead of ^...$ because
 # Python's $ matches before a trailing newline, which would allow values
@@ -48,7 +50,7 @@ BOUNDS = {
     "publisher": (1, 200),
     "description": (1, 2000),
     "notes": (0, 4000),
-    "installCommand": (1, 2000),
+    "installCommand": (0, 2000),
     "detectionValue": (1, 2000),
     "objectId": (1, None),
 }
@@ -69,13 +71,20 @@ OPTIONAL_TOP_LEVEL_FIELDS = {"notes"}
 REQUIRED_PLATFORM_FIELDS = {
     "platform",
     "sourceType",
-    "installCommand",
     "installMode",
     "detectionType",
     "detectionValue",
 }
 
-OPTIONAL_PLATFORM_FIELDS = {"hostPlatform", "objectId", "downloadUrl", "sha256", "size"}
+OPTIONAL_PLATFORM_FIELDS = {
+    "hostPlatform",
+    "objectId",
+    "downloadUrl",
+    "sha256",
+    "size",
+    "installCommand",
+    "packageFormat",
+}
 
 FILE_PLACEHOLDER = "{file}"
 
@@ -201,20 +210,20 @@ def validate_template(data: object, path: str) -> list[ValidationError]:
     for field in sorted(set(data.keys()) - REQUIRED_TOP_LEVEL_FIELDS - OPTIONAL_TOP_LEVEL_FIELDS):
         errors.append(_err(path, field, "unknown field"))
 
-    # --- schemaVersion: must be integer 1 (not null, not bool, not float, not string) ---
+    # --- schemaVersion: must be integer 2 (not null, not bool, not float, not string) ---
     if "schemaVersion" not in data:
         errors.append(_err(path, "schemaVersion", "missing required field"))
     else:
-        schema_version = data["schemaVersion"]
-        if schema_version is None:
+        raw_version = data["schemaVersion"]
+        if raw_version is None:
             errors.append(_err(path, "schemaVersion", "must not be null"))
-        elif not _is_int(schema_version):
+        elif not _is_int(raw_version):
             errors.append(
-                _err(path, "schemaVersion", f"must be an integer; got {type(schema_version).__name__}")
+                _err(path, "schemaVersion", f"must be an integer; got {type(raw_version).__name__}")
             )
-        elif schema_version != SCHEMA_VERSION:
+        elif raw_version != SCHEMA_VERSION:
             errors.append(
-                _err(path, "schemaVersion", f"unsupported schemaVersion {schema_version!r}; expected {SCHEMA_VERSION}")
+                _err(path, "schemaVersion", f"unsupported schemaVersion {raw_version!r}; expected {SCHEMA_VERSION}")
             )
 
     # --- id: string, pattern, bounds ---
@@ -257,13 +266,17 @@ def validate_template(data: object, path: str) -> list[ValidationError]:
     seen_platform_keys: set[tuple[str, str]] = set()
     for index, platform_entry in enumerate(platforms):
         entry_path = f"{path} -> platforms[{index}]"
-        errors.extend(_validate_platform(platform_entry, entry_path, seen_platform_keys))
+        errors.extend(
+            _validate_platform(platform_entry, entry_path, seen_platform_keys)
+        )
 
     return errors
 
 
 def _validate_platform(
-    entry: object, path: str, seen_platform_keys: set[tuple[str, str]]
+    entry: object,
+    path: str,
+    seen_platform_keys: set[tuple[str, str]],
 ) -> list[ValidationError]:
     errors: list[ValidationError] = []
 
@@ -349,31 +362,92 @@ def _validate_platform(
         elif size < 1:
             errors.append(_err(path, "size", "must be a positive integer (bytes)"))
 
-    # Install command: non-empty string, bounds, no newlines, {file} exactly once
-    install_command = _check_string_field(
-        errors, path, entry, "installCommand", required=True
+    # packageFormat — optional enum (schema v2 built-in native Linux packages)
+    package_format = _check_enum_field(
+        errors, path, entry, "packageFormat", VALID_PACKAGE_FORMATS, required=False
     )
-    if install_command is not None:
-        if "\n" in install_command or "\r" in install_command:
-            errors.append(_err(path, "installCommand", "must not contain newlines"))
-        count = install_command.count(FILE_PLACEHOLDER)
-        if count == 0:
-            errors.append(
-                _err(path, "installCommand", f"must contain the {FILE_PLACEHOLDER} placeholder")
-            )
-        elif count > 1:
-            errors.append(
-                _err(
-                    path,
-                    "installCommand",
-                    f"must contain the {FILE_PLACEHOLDER} placeholder exactly once; found {count}",
-                )
-            )
 
     # Install mode — required enum
     install_mode = _check_enum_field(
         errors, path, entry, "installMode", VALID_INSTALL_MODES, required=True
     )
+
+    # Detection type — required enum
+    detection_type = _check_enum_field(
+        errors, path, entry, "detectionType", VALID_DETECTION_TYPES, required=True
+    )
+
+    # Detection value — required non-empty string
+    _check_string_field(
+        errors, path, entry, "detectionValue", required=True
+    )
+
+    # installCommand: optional at the base level; required for custom installs,
+    # must be empty/omitted for built-in package formats.
+    install_command = _check_string_field(
+        errors, path, entry, "installCommand", required=False
+    )
+
+    if package_format is not None:
+        # --- Built-in package format rules ---
+        if platform is not None and platform != "linux":
+            errors.append(
+                _err(path, "packageFormat", "packageFormat requires Linux target platform")
+            )
+        if effective_host is not None and effective_host != "linux":
+            errors.append(
+                _err(path, "packageFormat", "packageFormat requires Linux host platform")
+            )
+        if install_mode is not None and install_mode != "native":
+            errors.append(
+                _err(path, "packageFormat", "packageFormat requires native install mode")
+            )
+        if source_type == "manual":
+            errors.append(
+                _err(path, "packageFormat", "packageFormat requires a URL or server source")
+            )
+        if sha256 is None:
+            errors.append(
+                _err(path, "sha256", "sha256 is required for built-in package formats")
+            )
+        if install_command is not None and install_command:
+            errors.append(
+                _err(path, "installCommand", "installCommand must be empty for built-in formats")
+            )
+        if detection_type is not None and detection_type not in BUILTIN_DETECTION_TYPES:
+            errors.append(
+                _err(
+                    path,
+                    "packageFormat",
+                    f"packageFormat supports file or command detection; got {detection_type!r}",
+                )
+            )
+    else:
+        # --- Custom install command rules ---
+        if install_command is None:
+            errors.append(
+                _err(path, "installCommand", "missing required field")
+            )
+        elif not install_command:
+            errors.append(
+                _err(path, "installCommand", "must be a non-empty string")
+            )
+        else:
+            if "\n" in install_command or "\r" in install_command:
+                errors.append(_err(path, "installCommand", "must not contain newlines"))
+            count = install_command.count(FILE_PLACEHOLDER)
+            if count == 0:
+                errors.append(
+                    _err(path, "installCommand", f"must contain the {FILE_PLACEHOLDER} placeholder")
+                )
+            elif count > 1:
+                errors.append(
+                    _err(
+                        path,
+                        "installCommand",
+                        f"must contain the {FILE_PLACEHOLDER} placeholder exactly once; found {count}",
+                    )
+                )
 
     # proton-prefix only works on a Linux host
     if install_mode == "proton-prefix" and effective_host is not None and effective_host != "linux":
@@ -386,16 +460,6 @@ def _validate_platform(
                 f"(platform={platform!r}, hostPlatform={entry.get('hostPlatform')!r})",
             )
         )
-
-    # Detection type — required enum
-    detection_type = _check_enum_field(
-        errors, path, entry, "detectionType", VALID_DETECTION_TYPES, required=True
-    )
-
-    # Detection value — required non-empty string
-    _check_string_field(
-        errors, path, entry, "detectionValue", required=True
-    )
 
     # registry detection only works on a Windows host
     if detection_type == "registry" and effective_host is not None and effective_host != "windows":

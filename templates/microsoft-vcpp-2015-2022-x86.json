@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "microsoft-vcpp-2015-2022-x86",
   "name": "Microsoft Visual C++ 2015-2022 Redistributable (x86)",
   "version": "14.44.35211",

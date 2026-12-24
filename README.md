@@ -2,7 +2,7 @@
 
 Community redistributable templates for the [Headwater](https://github.com/HerrBeef/drop) game library manager.
 
-This repository contains versioned JSON templates that describe commonly required redistributable packages (such as DirectX, Visual C++ Runtimes, and .NET) along with their installation and detection rules. Templates contain **metadata and installation instructions only** — no binaries, no secrets.
+This repository contains versioned JSON templates that describe commonly required redistributable packages (such as DirectX, Visual C++ Runtimes, .NET, and native Linux libraries) along with their installation and detection rules. Templates contain **metadata and installation instructions only** — no binaries, no secrets.
 
 ## Repository layout
 
@@ -23,7 +23,7 @@ Each template is a single JSON object describing one redistributable package. Th
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `schemaVersion` | integer | yes | Template schema version. Must be `1`. |
+| `schemaVersion` | integer | yes | Template schema version. Must be `2`. Supports custom install commands and built-in native Linux package formats via `packageFormat`. |
 | `id` | string | yes | Stable unique identifier (lowercase alphanumeric + hyphens, 3–64 chars). Becomes `templateId` when imported into drop. |
 | `name` | string | yes | Human-readable name (max 200 chars). |
 | `version` | string | yes | Version of the redistributable package (not the schema version). |
@@ -42,12 +42,13 @@ Each template is a single JSON object describing one redistributable package. Th
 | `sourceType` | string | yes | `server` (hosted on a drop server), `url` (external HTTPS download), or `manual` (user obtains and installs manually). |
 | `objectId` | string | conditional | Required when `sourceType` is `server`. Must be omitted otherwise. |
 | `downloadUrl` | string | conditional | Required when `sourceType` is `url`. Must be a valid HTTPS URL. Must be omitted otherwise. Prefer official vendor URLs. |
-| `sha256` | string | no | SHA-256 of the installer (64 hex characters). **Strongly recommended** for `url` and `server` sources — the drop client only verifies integrity when a hash is supplied. Omit if not yet verified. |
+| `sha256` | string | conditional | SHA-256 of the installer (64 hex characters). **Required** when `packageFormat` is set. **Strongly recommended** for `url` and `server` sources with custom install commands — the drop client only verifies integrity when a hash is supplied. |
 | `size` | integer | no | File size in bytes. Used for display purposes. |
-| `installCommand` | string | yes | Command template. The placeholder `{file}` is replaced with the local installer path at runtime and must appear exactly once. Quoting (`"{file}"`) is recommended for forward-compatibility, but see the executor limitation below. For `sourceType: "manual"` this field is informational — the client does not auto-execute it. |
-| `installMode` | string | yes | `native` (run directly on the host) or `proton-prefix` (run inside a Proton prefix; only valid when the effective host platform is `linux`). |
-| `detectionType` | string | yes | `file`, `registry`, `command`, or `proton-file`. Make detection as specific as possible to avoid false positives from related packages. |
-| `detectionValue` | string | yes | Interpreted according to `detectionType`: a file path, a registry key path, a command, or a Windows-style path inside the Proton prefix. |
+| `installCommand` | string | conditional | Command template for custom installs. Required (with `{file}` exactly once) when `packageFormat` is omitted. Must be empty or omitted when `packageFormat` is set. The placeholder `{file}` is replaced with the local installer path at runtime. For `sourceType: "manual"` this field is informational — the client does not auto-execute it. |
+| `installMode` | string | yes | `native` (run directly on the host) or `proton-prefix` (run inside a Proton prefix; only valid when the effective host platform is `linux`). Built-in package formats require `native`. |
+| `packageFormat` | string | no | Built-in native Linux package format: `tar`, `deb`, `rpm`, or `appimage`. When set, the drop client installs the package natively without a custom install command. See [Built-in native Linux package formats](#built-in-native-linux-package-formats) below. |
+| `detectionType` | string | yes | `file`, `registry`, `command`, or `proton-file`. Built-in package formats support `file` and `command` only. Make detection as specific as possible to avoid false positives from related packages. |
+| `detectionValue` | string | yes | Interpreted according to `detectionType`: a file path, a registry key path, a command, or a Windows-style path inside the Proton prefix. File and command detection support `{install_dir}` (the game install directory) and `{redist_dir}` (the per-game redistributable root: `.headwater/redistributables/<redistributable-id>` inside the game install directory) placeholders. |
 
 ### Platform vs hostPlatform
 
@@ -65,6 +66,30 @@ Example: a Visual C++ redistributable needed by a Windows game has two entries �
 
 > **Integration status:** `hostPlatform` and multi-entry templates are fully supported by drop as of [HerrBeef/drop#127](https://github.com/HerrBeef/drop/pull/127). Drop's data model stores `hostPlatform` on each platform configuration and enforces `@@unique([redistributableId, platform, hostPlatform])`, so separate Windows-host and Linux-host configs for the same game target platform can coexist. The desktop client resolves configs host-aware, matching on both the game target platform and the host OS.
 
+### Built-in native Linux package formats
+
+The `packageFormat` field enables built-in native Linux packages, supported as of [HerrBeef/drop#129](https://github.com/HerrBeef/drop/pull/129). When `packageFormat` is set on a platform configuration, the drop client installs the package natively without executing a custom install command:
+
+- **`tar`** — the archive is extracted into the per-game redistributable root.
+- **`deb`** — the payload is extracted via `dpkg-deb --fsys-tarfile`; maintainer scripts are **not** executed.
+- **`rpm`** — the payload is extracted via `rpm2archive`; maintainer scripts are **not** executed.
+- **`appimage`** — the file is copied as `application.AppImage` into the per-game root and marked executable. It is **not** executed or automatically extracted during installation.
+
+**Requirements for built-in package formats:**
+
+- `platform` and effective `hostPlatform` must both be `linux`.
+- `installMode` must be `native`.
+- `sourceType` must be `url` or `server` (not `manual`).
+- `sha256` is **required** (mandatory integrity verification).
+- `installCommand` must be empty or omitted.
+- `detectionType` must be `file` or `command`.
+
+**Per-game installation:** Built-in packages are installed per user and per game under `.headwater/redistributables/<redistributable-id>` inside the game install directory. Root, `sudo`, and system-wide package managers (`dpkg -i`, `rpm -i`) are **not** used. Installation uses private staging directories with atomic replacement.
+
+**Detection placeholders:** File and command detection support `{install_dir}` (the game install directory) and `{redist_dir}` (the per-game redistributable root) placeholders. For example, `{redist_dir}/usr/lib/libruntime.so` checks for a library inside the per-game root.
+
+**Environment variables:** Built-in command detection and native Linux game launches receive per-game `LD_LIBRARY_PATH`, `PKG_CONFIG_PATH`, and `PATH` entries pointing at directories inside `.headwater/redistributables/`, plus a `HEADWATER_REDIST_ROOT` variable. This allows games to find libraries and tools installed by built-in packages without system-wide installation.
+
 ### Consistency rules enforced by the validator
 
 - `proton-prefix` install mode requires the effective host platform (`hostPlatform`, or `platform` when `hostPlatform` is omitted) to be `linux`.
@@ -75,7 +100,8 @@ Example: a Visual C++ redistributable needed by a Windows game has two entries �
 - `sourceType: "manual"` forbids both `objectId` and `downloadUrl`.
 - `downloadUrl` must use HTTPS.
 - `sha256`, when present, must be exactly 64 hexadecimal characters.
-- `installCommand` must contain `{file}` exactly once.
+- `installCommand` must contain `{file}` exactly once when `packageFormat` is omitted; must be empty or omitted when `packageFormat` is set.
+- `packageFormat` requires Linux target and host platforms, `native` install mode, a `url` or `server` source, a valid `sha256`, and `file` or `command` detection.
 - Template `id` values must be unique across all files in `templates/`.
 - Each `(platform, effective hostPlatform)` pair may appear at most once per template.
 - All required fields must be present, non-null, and of the correct type. Field length bounds mirror the JSON Schema.
@@ -91,7 +117,7 @@ As of [HerrBeef/drop#127](https://github.com/HerrBeef/drop/pull/127), drop suppo
 
 ## Trust model
 
-**Templates are executable content.** The `installCommand` field contains arbitrary commands that the drop client executes on the user's machine when Auto install behavior is enabled. Treat templates with the same scrutiny as any code contribution.
+**Templates are executable content.** The `installCommand` field contains arbitrary commands that the drop client executes on the user's machine when Auto install behavior is enabled. Treat templates with the same scrutiny as any code contribution. Built-in package formats (`packageFormat`) do not execute arbitrary commands — the client extracts archives or copies files directly — but still require careful review of download URLs, hashes, and detection rules.
 
 - **Review before merging.** Every template change should be reviewed by a maintainer who verifies the download URL, hash, install command, and detection rule (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 - **Prefer Ask over Auto.** The drop client's default redistributable behavior is Ask, which prompts the user before installing. Users who enable Auto implicitly trust every imported template. Document this implication when sharing templates.
@@ -134,7 +160,7 @@ A small number of rules differ between the two validators:
 **Schema-only** (the custom stdlib validator intentionally uses simpler checks):
 - **RFC 3986 URI format** — the schema's `format: "uri"` (asserted in CI via `rfc3986-validator`) catches invalid percent-encoding and other RFC violations that the custom validator's regex-only URL check (`\Ahttps://[^\s]+\Z`) does not. For example, `https://example.com/%zz` is rejected by the schema but accepted by the custom validator. CI installs `rfc3986-validator` and `tools/test_schema_parity.py` includes a test that fails if the URI checker is unavailable.
 
-All other rules are verified for parity in both directions by `tools/test_schema_parity.py` (70 tests).
+All other rules are verified for parity in both directions by `tools/test_schema_parity.py` (88 tests).
 
 ## Seed templates
 
@@ -147,6 +173,10 @@ The following templates are provided as reviewed starting points:
 | `microsoft-net-desktop-runtime-8-x64.json` | .NET Desktop Runtime 8 (x64) | `url` (official Microsoft permalink) |
 | `microsoft-net-desktop-runtime-8-x86.json` | .NET Desktop Runtime 8 (x86) | `url` (official Microsoft permalink) |
 | `microsoft-directx-enduser.json` | DirectX End-User Runtime (June 2010) | `manual` (two-step install, see notes) |
+| `libsdl2-linux-tar.json` | Simple DirectMedia Layer 2 (Linux) | `url` (official SDL GitHub release), built-in `tar` |
+| `openal-soft-linux-deb.json` | OpenAL Soft (Linux) | `url` (official OpenAL Soft release), built-in `deb` |
+| `bullet-physics-linux-rpm.json` | Bullet Physics (Linux) | `url` (official Bullet release), built-in `rpm` |
+| `game-modding-tool-appimage.json` | Game Modding Tool (AppImage) | `url` (official project release), built-in `appimage` |
 
 > **Warning:** Microsoft `aka.ms` permalinks always serve the *latest* release. The pinned `sha256` and `size` values in these templates were verified against the version listed in each template's `version` field on 2026-12-23. When Microsoft publishes a newer build, the permalink serves different bytes and the hash will no longer match. Reviewers must re-download, re-verify, and bump the version when updating these templates. Immutable versioned URLs would be safer; contributions improving this are welcome.
 >

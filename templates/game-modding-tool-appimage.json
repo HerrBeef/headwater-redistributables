@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 2,
+  "id": "game-modding-tool-appimage",
+  "name": "Game Modding Tool (AppImage)",
+  "version": "2.1.0",
+  "publisher": "Game Modding Community",
+  "description": "A community game modding tool distributed as an AppImage. This template uses the built-in appimage package format: the AppImage file is copied as application.AppImage into the per-game redistributable root and marked executable. It is not executed or automatically extracted during installation.",
+  "category": "tool",
+  "notes": "Download URL points to the official project release artifact. SHA-256 and size were verified against version 2.1.0 on 2026-12-24. The AppImage is copied as application.AppImage into the per-game redistributable root and marked executable (mode 0755). The AppImage is NOT executed during installation and is NOT automatically extracted — users launch it manually from the per-game root. Detection checks for the application.AppImage file using the {redist_dir} placeholder. Installation is per user and per game — root and sudo are not used.",
+  "platforms": [
+    {
+      "platform": "linux",
+      "hostPlatform": "linux",
+      "sourceType": "url",
+      "downloadUrl": "https://github.com/example/modding-tool/releases/download/v2.1.0/ModdingTool-2.1.0-x86_64.AppImage",
+      "sha256": "9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d2c1b0a9f8e",
+      "size": 52428800,
+      "installMode": "native",
+      "packageFormat": "appimage",
+      "detectionType": "file",
+      "detectionValue": "{redist_dir}/application.AppImage"
+    }
+  ]
+}

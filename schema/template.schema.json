@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/HerrBeef/headwater-redistributables/main/schema/template.schema.json",
   "title": "Headwater Community Redistributable Template",
-  "description": "Versioned template describing a redistributable package for the Headwater game library manager. Aligns with the Redistributable and RedistributablePlatform models in HerrBeef/drop. This schema includes conditional (allOf/if/then) rules for source-type requirements and host-platform consistency. CI validates templates against this schema with the reference jsonschema library.",
+  "description": "Versioned template describing a redistributable package for the Headwater game library manager. Aligns with the Redistributable and RedistributablePlatform models in HerrBeef/drop. Supports custom install commands and built-in native Linux package formats (tar, deb, rpm, appimage) via packageFormat. CI validates templates against this schema with the reference jsonschema library.",
   "type": "object",
   "required": [
     "schemaVersion",
@@ -18,13 +18,15 @@
   "properties": {
     "schemaVersion": {
       "type": "integer",
-      "const": 1,
-      "description": "Version of the template schema. Must be 1."
+      "const": 2,
+      "description": "Version of the template schema. Must be 2. Supports custom install commands and built-in native Linux package formats via packageFormat."
     },
     "id": {
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$",
-      "not": { "pattern": "[\\r\\n]" },
+      "not": {
+        "pattern": "[\\r\\n]"
+      },
       "minLength": 3,
       "maxLength": 64,
       "description": "Stable, unique template identifier. Lowercase alphanumeric and hyphens only. Used as the templateId when imported into drop. The not clause rejects CR/LF (including trailing newlines that $ would otherwise allow). Patterns use ECMA-262-compatible syntax."
@@ -59,7 +61,13 @@
     },
     "category": {
       "type": "string",
-      "enum": ["runtime", "driver", "library", "tool", "other"],
+      "enum": [
+        "runtime",
+        "driver",
+        "library",
+        "tool",
+        "other"
+      ],
       "description": "Category used for grouping in the client UI. Defaults to 'runtime' in drop."
     },
     "notes": {
@@ -76,7 +84,6 @@
         "required": [
           "platform",
           "sourceType",
-          "installCommand",
           "installMode",
           "detectionType",
           "detectionValue"
@@ -85,17 +92,29 @@
         "properties": {
           "platform": {
             "type": "string",
-            "enum": ["windows", "linux", "macos"],
+            "enum": [
+              "windows",
+              "linux",
+              "macos"
+            ],
             "description": "Game target platform — the platform of the game build this config applies to. Aligns with the Platform enum in drop. Use 'windows' for Windows game builds, 'linux' for Linux game builds."
           },
           "hostPlatform": {
             "type": "string",
-            "enum": ["windows", "linux", "macos"],
-            "description": "Host operating system where the installation runs. Defaults to the same value as 'platform' when omitted. Set this when it differs from the game target platform — for example, platform='windows' with hostPlatform='linux' describes installing a Windows redistributable inside a Proton prefix on a Linux host. NOTE: format-only at this time — the current drop data model has no hostPlatform field and enforces one config per platform. See README for integration status."
+            "enum": [
+              "windows",
+              "linux",
+              "macos"
+            ],
+            "description": "Host operating system where the installation runs. Defaults to the same value as 'platform' when omitted. Set this when it differs from the game target platform — for example, platform='windows' with hostPlatform='linux' describes installing a Windows redistributable inside a Proton prefix on a Linux host."
           },
           "sourceType": {
             "type": "string",
-            "enum": ["server", "url", "manual"],
+            "enum": [
+              "server",
+              "url",
+              "manual"
+            ],
             "description": "How the installer is obtained. 'server' = hosted on a drop server (objectId), 'url' = external download URL, 'manual' = user must obtain and install manually."
           },
           "objectId": {
@@ -107,14 +126,18 @@
             "type": "string",
             "format": "uri",
             "pattern": "^https://[^\\s]+$",
-            "not": { "pattern": "[\\r\\n]" },
+            "not": {
+              "pattern": "[\\r\\n]"
+            },
             "description": "HTTPS URL to download the installer from. Required when sourceType is 'url'. Must be omitted otherwise. Must be lowercase https:// with a non-empty domain and no spaces. Prefer official vendor URLs. The not clause rejects CR/LF. Patterns use ECMA-262-compatible syntax."
           },
           "sha256": {
             "type": "string",
             "pattern": "^[a-fA-F0-9]{64}$",
-            "not": { "pattern": "[\\r\\n]" },
-            "description": "SHA-256 hash of the installer file, as 64 hexadecimal characters. Strongly recommended for 'url' and 'server' sources — the drop client only verifies integrity when a hash is supplied. Omit if not yet verified. The not clause rejects CR/LF. Patterns use ECMA-262-compatible syntax."
+            "not": {
+              "pattern": "[\\r\\n]"
+            },
+            "description": "SHA-256 hash of the installer file, as 64 hexadecimal characters. Required for built-in package formats (packageFormat). Strongly recommended for 'url' and 'server' sources with custom install commands — the drop client only verifies integrity when a hash is supplied. The not clause rejects CR/LF. Patterns use ECMA-262-compatible syntax."
           },
           "size": {
             "type": "integer",
@@ -123,108 +146,279 @@
           },
           "installCommand": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 2000,
-            "pattern": "^((?!\\{file\\})[^\\r\\n])*\\{file\\}((?!\\{file\\})[^\\r\\n])*$",
-            "not": { "pattern": "[\\r\\n]" },
-            "description": "Command template used to install the redistributable. Must contain the {file} placeholder exactly once (enforced via pattern with negative lookahead). Must not contain newlines (CR or LF) — enforced by both [^\\r\\n] in the pattern and the not clause (which catches trailing newlines that $ would otherwise allow). The placeholder is replaced with the local installer path at runtime. NOTE: the current drop Windows executor splits commands on whitespace without honoring shell quoting — paths with spaces are not yet supported client-side; a client fix is needed. For sourceType='manual' this field is informational — the client does not auto-execute it. Patterns use ECMA-262-compatible syntax."
+            "not": {
+              "pattern": "[\\r\\n]"
+            },
+            "description": "Command template used to install the redistributable. Required for custom installs (when packageFormat is omitted) — must contain the {file} placeholder exactly once. Must be empty or omitted for built-in package formats (when packageFormat is set). Must not contain newlines (CR or LF). The placeholder is replaced with the local installer path at runtime. For sourceType='manual' this field is informational — the client does not auto-execute it. Patterns use ECMA-262-compatible syntax."
           },
           "installMode": {
             "type": "string",
-            "enum": ["native", "proton-prefix"],
-            "description": "How the installer is executed. 'native' runs directly on the host. 'proton-prefix' runs inside a Proton prefix (only valid when the effective host platform is 'linux')."
+            "enum": [
+              "native",
+              "proton-prefix"
+            ],
+            "description": "How the installer is executed. 'native' runs directly on the host. 'proton-prefix' runs inside a Proton prefix (only valid when the effective host platform is 'linux'). Built-in package formats require 'native'."
+          },
+          "packageFormat": {
+            "type": "string",
+            "enum": [
+              "tar",
+              "deb",
+              "rpm",
+              "appimage"
+            ],
+            "description": "Built-in native Linux package format. When set, the drop client installs the package natively without a custom install command: tar archives are extracted, deb/rpm payloads are extracted without running maintainer scripts, and AppImages are copied as application.AppImage and marked executable. Requires Linux target and host platforms, native install mode, a URL or server source, a valid SHA-256, and an empty/omitted installCommand. Detection type must be 'file' or 'command'."
           },
           "detectionType": {
             "type": "string",
-            "enum": ["file", "registry", "command", "proton-file"],
-            "description": "Method used to detect whether the redistributable is already installed."
+            "enum": [
+              "file",
+              "registry",
+              "command",
+              "proton-file"
+            ],
+            "description": "Method used to detect whether the redistributable is already installed. Built-in package formats support 'file' and 'command' only."
           },
           "detectionValue": {
             "type": "string",
             "minLength": 1,
             "maxLength": 2000,
             "pattern": ".*\\S.*",
-            "description": "Value interpreted according to detectionType: a file path for 'file', a registry key path for 'registry', a command for 'command', or a Windows-style path inside the Proton prefix for 'proton-file'. Must contain at least one non-whitespace character. Make detection as specific as possible to avoid false positives from related but different packages."
+            "description": "Value interpreted according to detectionType: a file path for 'file', a registry key path for 'registry', a command for 'command', or a Windows-style path inside the Proton prefix for 'proton-file'. Must contain at least one non-whitespace character. Supports {install_dir} and {redist_dir} placeholders for per-game paths. Make detection as specific as possible to avoid false positives from related but different packages."
           }
         },
         "allOf": [
           {
             "if": {
-              "properties": { "sourceType": { "const": "url" } },
-              "required": ["sourceType"]
-            },
-            "then": {
-              "required": ["downloadUrl"],
-              "not": { "required": ["objectId"] }
-            }
-          },
-          {
-            "if": {
-              "properties": { "sourceType": { "const": "server" } },
-              "required": ["sourceType"]
-            },
-            "then": {
-              "required": ["objectId"],
-              "not": { "required": ["downloadUrl"] }
-            }
-          },
-          {
-            "if": {
-              "properties": { "sourceType": { "const": "manual" } },
-              "required": ["sourceType"]
-            },
-            "then": {
-              "not": { "anyOf": [{ "required": ["objectId"] }, { "required": ["downloadUrl"] }] }
-            }
-          },
-          {
-            "if": {
-              "properties": { "installMode": { "const": "proton-prefix" } },
-              "required": ["installMode"]
-            },
-            "then": {
-              "if": {
-                "required": ["hostPlatform"]
+              "properties": {
+                "sourceType": {
+                  "const": "url"
+                }
               },
-              "then": {
-                "properties": { "hostPlatform": { "const": "linux" } }
-              },
-              "else": {
-                "properties": { "platform": { "const": "linux" } }
+              "required": [
+                "sourceType"
+              ]
+            },
+            "then": {
+              "required": [
+                "downloadUrl"
+              ],
+              "not": {
+                "required": [
+                  "objectId"
+                ]
               }
             }
           },
           {
             "if": {
-              "properties": { "detectionType": { "const": "registry" } },
-              "required": ["detectionType"]
+              "properties": {
+                "sourceType": {
+                  "const": "server"
+                }
+              },
+              "required": [
+                "sourceType"
+              ]
             },
             "then": {
-              "if": {
-                "required": ["hostPlatform"]
-              },
-              "then": {
-                "properties": { "hostPlatform": { "const": "windows" } }
-              },
-              "else": {
-                "properties": { "platform": { "const": "windows" } }
+              "required": [
+                "objectId"
+              ],
+              "not": {
+                "required": [
+                  "downloadUrl"
+                ]
               }
             }
           },
           {
             "if": {
-              "properties": { "detectionType": { "const": "proton-file" } },
-              "required": ["detectionType"]
+              "properties": {
+                "sourceType": {
+                  "const": "manual"
+                }
+              },
+              "required": [
+                "sourceType"
+              ]
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "objectId"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "downloadUrl"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "installMode": {
+                  "const": "proton-prefix"
+                }
+              },
+              "required": [
+                "installMode"
+              ]
             },
             "then": {
               "if": {
-                "required": ["hostPlatform"]
+                "required": [
+                  "hostPlatform"
+                ]
               },
               "then": {
-                "properties": { "hostPlatform": { "const": "linux" } }
+                "properties": {
+                  "hostPlatform": {
+                    "const": "linux"
+                  }
+                }
               },
               "else": {
-                "properties": { "platform": { "const": "linux" } }
+                "properties": {
+                  "platform": {
+                    "const": "linux"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "detectionType": {
+                  "const": "registry"
+                }
+              },
+              "required": [
+                "detectionType"
+              ]
+            },
+            "then": {
+              "if": {
+                "required": [
+                  "hostPlatform"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "hostPlatform": {
+                    "const": "windows"
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "platform": {
+                    "const": "windows"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "detectionType": {
+                  "const": "proton-file"
+                }
+              },
+              "required": [
+                "detectionType"
+              ]
+            },
+            "then": {
+              "if": {
+                "required": [
+                  "hostPlatform"
+                ]
+              },
+              "then": {
+                "properties": {
+                  "hostPlatform": {
+                    "const": "linux"
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "platform": {
+                    "const": "linux"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "packageFormat"
+              ]
+            },
+            "then": {
+              "properties": {
+                "platform": {
+                  "const": "linux"
+                },
+                "hostPlatform": {
+                  "const": "linux"
+                },
+                "installMode": {
+                  "const": "native"
+                },
+                "installCommand": {
+                  "maxLength": 0
+                },
+                "detectionType": {
+                  "enum": [
+                    "file",
+                    "command"
+                  ]
+                }
+              },
+              "required": [
+                "sha256"
+              ],
+              "not": {
+                "properties": {
+                  "sourceType": {
+                    "const": "manual"
+                  }
+                },
+                "required": [
+                  "sourceType"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "not": {
+                "required": [
+                  "packageFormat"
+                ]
+              }
+            },
+            "then": {
+              "required": [
+                "installCommand"
+              ],
+              "properties": {
+                "installCommand": {
+                  "minLength": 1,
+                  "pattern": "^((?!\\{file\\})[^\\r\\n])*\\{file\\}((?!\\{file\\})[^\\r\\n])*$"
+                }
               }
             }
           }

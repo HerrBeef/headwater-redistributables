@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "microsoft-directx-enduser",
   "name": "Microsoft DirectX End-User Runtime (June 2010)",
   "version": "9.00.8112.16421",

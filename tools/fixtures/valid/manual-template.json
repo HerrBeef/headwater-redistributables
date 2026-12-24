@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "example-manual-runtime",
   "name": "Example Manual Runtime",
   "version": "1.0",

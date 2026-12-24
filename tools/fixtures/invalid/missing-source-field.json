@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "example-missing-source-field",
   "name": "Missing Source Field",
   "version": "1.0",
