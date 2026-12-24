@@ -63,7 +63,7 @@ Example: a Visual C++ redistributable needed by a Windows game has two entries â
 | `windows` | `windows` | `native` | Windows game on a Windows PC: install natively |
 | `windows` | `linux` | `proton-prefix` | Windows game on Linux: install inside the Proton prefix |
 
-> **Integration status â€” format-only, not yet importable:** The `hostPlatform` field and seed templates containing multiple entries with the same `platform` are **format-only at this time**. The current drop data model has no `hostPlatform` field and enforces `@@unique([redistributableId, platform])` (one config per platform), so templates with two entries for the same target platform cannot be stored or resolved by drop today. The drop client also resolves configs by exact match on `platform` only. Importing these seeds into drop requires coordinated schema, API, and client changes in [HerrBeef/drop](https://github.com/HerrBeef/drop) â€” tracked under the redistributable handoff at [HerrBeef/drop#126](https://github.com/HerrBeef/drop/issues/126). Until then, treat the multi-entry seeds as the format specification for what drop should support, not as immediately importable content.
+> **Integration status:** `hostPlatform` and multi-entry templates are fully supported by drop as of [HerrBeef/drop#127](https://github.com/HerrBeef/drop/pull/127). Drop's data model stores `hostPlatform` on each platform configuration and enforces `@@unique([redistributableId, platform, hostPlatform])`, so separate Windows-host and Linux-host configs for the same game target platform can coexist. The desktop client resolves configs host-aware, matching on both the game target platform and the host OS.
 
 ### Consistency rules enforced by the validator
 
@@ -80,12 +80,14 @@ Example: a Visual C++ redistributable needed by a Windows game has two entries â
 - Each `(platform, effective hostPlatform)` pair may appear at most once per template.
 - All required fields must be present, non-null, and of the correct type. Field length bounds mirror the JSON Schema.
 
-### Known client-side limitations (require drop changes)
+### Importing templates into drop
 
-These are limitations of the current drop client executor, not of the template format. They are documented here so template authors know what to expect:
+As of [HerrBeef/drop#127](https://github.com/HerrBeef/drop/pull/127), drop supports validated community-template import and on-demand synchronization:
 
-- **Windows command parsing:** the drop Windows executor runs non-MSIexec commands via `command.split_whitespace()`, which does not honor shell quoting. An installer path containing spaces (e.g. `C:\Users\Test User\installer.exe`) is split into multiple arguments regardless of whether `{file}` is quoted in the template. Quoted placeholders (`"{file}"`) are used in the seed templates as forward-looking good practice, but a coordinated client fix (structured argv or a real Windows command-line parser) is required before paths with spaces work correctly. This needs a drop client change and integration test.
-- **Host-specific resolution:** see [Integration status](#platform-vs-hostplatform) above â€” `hostPlatform` is format-only until drop's data model and resolver support it.
+- **Administrator-driven HTTPS import:** A drop administrator supplies an HTTPS URL to a template JSON file. The server validates the template against the same rules enforced by this repository's validators before storing it.
+- **On-demand synchronization:** Administrators can re-sync a previously imported template from its source URL, picking up upstream updates. Duplicate-import protection prevents accidental re-import of the same template ID, and configuration replacement is atomic.
+- **Windows argument parsing:** The drop Windows executor parses installer arguments before substituting `{file}`, so quoted paths (e.g. `"{file}"`) and paths containing spaces are preserved correctly. Existing MSI `cmd /C` behavior is unchanged.
+- **Host-aware resolution:** The desktop client matches platform configurations by both the game target `platform` and the `hostPlatform`, so Windows-on-Windows and Windows-on-Linux (Proton) configs for the same game resolve independently.
 
 ## Trust model
 
