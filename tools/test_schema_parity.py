@@ -35,7 +35,7 @@ TEMPLATES_DIR = REPO_ROOT / "templates"
 
 def make_base() -> dict:
     return {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "id": "test-runtime",
         "name": "Test Runtime",
         "version": "1.0.0",
@@ -59,8 +59,8 @@ def clone(template: dict) -> dict:
     return json.loads(json.dumps(template))
 
 
-def make_v2_base(package_format: str = "tar") -> dict:
-    """A valid schema v2 template with a built-in native Linux package."""
+def make_package_base(package_format: str = "tar") -> dict:
+    """A valid template with a built-in native Linux package."""
     return {
         "schemaVersion": 2,
         "id": "test-native-runtime",
@@ -183,112 +183,102 @@ class TestSchemaParity(unittest.TestCase):
         ]
         self.assert_parity("valid same target two hosts", t, True)
 
-    # --- Schema v2 valid cases: both must accept ---
+    # --- Built-in package format valid cases: both must accept ---
 
-    def test_valid_v2_tar(self) -> None:
-        self.assert_parity("v2 tar", make_v2_base("tar"), True)
+    def test_valid_tar(self) -> None:
+        self.assert_parity("packageFormat tar", make_package_base("tar"), True)
 
-    def test_valid_v2_deb(self) -> None:
-        self.assert_parity("v2 deb", make_v2_base("deb"), True)
+    def test_valid_deb(self) -> None:
+        self.assert_parity("packageFormat deb", make_package_base("deb"), True)
 
-    def test_valid_v2_rpm(self) -> None:
-        self.assert_parity("v2 rpm", make_v2_base("rpm"), True)
+    def test_valid_rpm(self) -> None:
+        self.assert_parity("packageFormat rpm", make_package_base("rpm"), True)
 
-    def test_valid_v2_appimage(self) -> None:
-        self.assert_parity("v2 appimage", make_v2_base("appimage"), True)
+    def test_valid_appimage(self) -> None:
+        self.assert_parity("packageFormat appimage", make_package_base("appimage"), True)
 
-    def test_valid_v2_without_host_platform(self) -> None:
-        t = make_v2_base("tar")
+    def test_valid_without_host_platform(self) -> None:
+        t = make_package_base("tar")
         del t["platforms"][0]["hostPlatform"]
-        self.assert_parity("v2 without hostPlatform", t, True)
+        self.assert_parity("packageFormat without hostPlatform", t, True)
 
-    def test_valid_v2_command_detection(self) -> None:
-        t = make_v2_base("tar")
+    def test_valid_command_detection(self) -> None:
+        t = make_package_base("tar")
         t["platforms"][0]["detectionType"] = "command"
         t["platforms"][0]["detectionValue"] = "{redist_dir}/bin/tool --version"
-        self.assert_parity("v2 command detection", t, True)
+        self.assert_parity("packageFormat command detection", t, True)
 
-    def test_valid_v2_server_source(self) -> None:
-        t = make_v2_base("tar")
+    def test_valid_server_source(self) -> None:
+        t = make_package_base("tar")
         t["platforms"][0]["sourceType"] = "server"
         t["platforms"][0]["objectId"] = "abc-123"
         del t["platforms"][0]["downloadUrl"]
-        self.assert_parity("v2 server source", t, True)
+        self.assert_parity("packageFormat server source", t, True)
 
-    def test_valid_v2_empty_install_command(self) -> None:
-        t = make_v2_base("tar")
+    def test_valid_empty_install_command(self) -> None:
+        t = make_package_base("tar")
         t["platforms"][0]["installCommand"] = ""
-        self.assert_parity("v2 empty installCommand", t, True)
+        self.assert_parity("packageFormat empty installCommand", t, True)
 
-    def test_valid_v2_custom_command_without_package_format(self) -> None:
-        t = make_v2_base("tar")
+    def test_valid_custom_command_without_package_format(self) -> None:
+        t = make_package_base("tar")
         del t["platforms"][0]["packageFormat"]
         t["platforms"][0]["installCommand"] = '"{file}" --silent'
-        self.assert_parity("v2 custom command", t, True)
+        self.assert_parity("custom command without packageFormat", t, True)
 
-    # --- Schema v2 invalid cases: both must reject ---
+    # --- Built-in package format invalid cases: both must reject ---
 
-    def test_invalid_v2_package_format_on_v1(self) -> None:
-        t = make_v2_base("tar")
-        t["schemaVersion"] = 1
-        self.assert_parity("v1 with packageFormat", t, False)
-
-    def test_invalid_v2_windows_target(self) -> None:
-        t = make_v2_base("tar")
+    def test_invalid_windows_target(self) -> None:
+        t = make_package_base("tar")
         t["platforms"][0]["platform"] = "windows"
         t["platforms"][0]["hostPlatform"] = "windows"
-        self.assert_parity("v2 windows target", t, False)
+        self.assert_parity("packageFormat windows target", t, False)
 
-    def test_invalid_v2_windows_host(self) -> None:
-        t = make_v2_base("tar")
+    def test_invalid_windows_host(self) -> None:
+        t = make_package_base("tar")
         t["platforms"][0]["hostPlatform"] = "windows"
-        self.assert_parity("v2 windows host", t, False)
+        self.assert_parity("packageFormat windows host", t, False)
 
-    def test_invalid_v2_proton_prefix_mode(self) -> None:
-        t = make_v2_base("tar")
+    def test_invalid_proton_prefix_mode(self) -> None:
+        t = make_package_base("tar")
         t["platforms"][0]["installMode"] = "proton-prefix"
-        self.assert_parity("v2 proton-prefix mode", t, False)
+        self.assert_parity("packageFormat proton-prefix mode", t, False)
 
-    def test_invalid_v2_manual_source(self) -> None:
-        t = make_v2_base("tar")
+    def test_invalid_manual_source(self) -> None:
+        t = make_package_base("tar")
         t["platforms"][0]["sourceType"] = "manual"
         del t["platforms"][0]["downloadUrl"]
-        self.assert_parity("v2 manual source", t, False)
+        self.assert_parity("packageFormat manual source", t, False)
 
-    def test_invalid_v2_missing_sha256(self) -> None:
-        t = make_v2_base("tar")
+    def test_invalid_missing_sha256(self) -> None:
+        t = make_package_base("tar")
         del t["platforms"][0]["sha256"]
-        self.assert_parity("v2 missing sha256", t, False)
+        self.assert_parity("packageFormat missing sha256", t, False)
 
-    def test_invalid_v2_non_empty_install_command(self) -> None:
-        t = make_v2_base("tar")
+    def test_invalid_non_empty_install_command(self) -> None:
+        t = make_package_base("tar")
         t["platforms"][0]["installCommand"] = "tar -xf {file}"
-        self.assert_parity("v2 non-empty installCommand", t, False)
+        self.assert_parity("packageFormat non-empty installCommand", t, False)
 
-    def test_invalid_v2_registry_detection(self) -> None:
-        t = make_v2_base("tar")
+    def test_invalid_registry_detection(self) -> None:
+        t = make_package_base("tar")
         t["platforms"][0]["detectionType"] = "registry"
-        self.assert_parity("v2 registry detection", t, False)
+        self.assert_parity("packageFormat registry detection", t, False)
 
-    def test_invalid_v2_proton_file_detection(self) -> None:
-        t = make_v2_base("tar")
+    def test_invalid_proton_file_detection(self) -> None:
+        t = make_package_base("tar")
         t["platforms"][0]["detectionType"] = "proton-file"
-        self.assert_parity("v2 proton-file detection", t, False)
+        self.assert_parity("packageFormat proton-file detection", t, False)
 
-    def test_invalid_v2_bad_package_format_value(self) -> None:
-        t = make_v2_base("tar")
+    def test_invalid_bad_package_format_value(self) -> None:
+        t = make_package_base("tar")
         t["platforms"][0]["packageFormat"] = "zip"
-        self.assert_parity("v2 bad packageFormat value", t, False)
+        self.assert_parity("bad packageFormat value", t, False)
 
-    def test_invalid_v2_package_format_null(self) -> None:
-        t = make_v2_base("tar")
+    def test_invalid_package_format_null(self) -> None:
+        t = make_package_base("tar")
         t["platforms"][0]["packageFormat"] = None
-        self.assert_parity("v2 packageFormat=null", t, False)
-
-    def test_invalid_v1_missing_install_command(self) -> None:
-        t = make_base()
-        del t["platforms"][0]["installCommand"]
-        self.assert_parity("v1 missing installCommand", t, False)
+        self.assert_parity("packageFormat=null", t, False)
 
     # --- Invalid cases: both must reject ---
 
@@ -511,13 +501,13 @@ class TestSchemaParity(unittest.TestCase):
         self.assert_parity("whitespace-only detectionValue", t, False)
 
     def test_integral_float_schema_version(self) -> None:
-        """JSON Schema draft 2020-12 treats 1.0 as an integer; both must accept."""
+        """JSON Schema draft 2020-12 treats 2.0 as an integer; both must accept."""
         t = make_base()
-        t["schemaVersion"] = 1.0
-        self.assert_parity("schemaVersion=1.0 (integral float)", t, True)
+        t["schemaVersion"] = 2.0
+        self.assert_parity("schemaVersion=2.0 (integral float)", t, True)
 
     def test_integral_float_size(self) -> None:
-        """JSON Schema draft 2020-12 treats 1.0 as an integer; both must accept."""
+        """JSON Schema draft 2020-12 treats 2.0 as an integer; both must accept."""
         t = make_base()
         t["platforms"][0]["size"] = 100.0
         self.assert_parity("size=100.0 (integral float)", t, True)

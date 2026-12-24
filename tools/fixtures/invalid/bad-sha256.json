@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "example-bad-sha256",
   "name": "Bad SHA256",
   "version": "1.0",

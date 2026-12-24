@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "example-proton-on-windows",
   "name": "Proton Prefix on Windows",
   "version": "1.0",

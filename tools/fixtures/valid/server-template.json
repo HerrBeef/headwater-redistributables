@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "example-server-runtime",
   "name": "Example Server-Hosted Runtime",
   "version": "3.0.1",

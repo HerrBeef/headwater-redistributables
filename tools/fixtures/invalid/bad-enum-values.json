@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "example-bad-enums",
   "name": "Bad Enum Values",
   "version": "1.0",

@@ -17,7 +17,7 @@ FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 
 def make_valid_template() -> dict:
     return {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "id": "test-runtime",
         "name": "Test Runtime",
         "version": "1.0.0",
@@ -190,9 +190,9 @@ class TestTypeChecking(unittest.TestCase):
         self.assertIn("schemaVersion", field_errors(errors))
 
     def test_integral_float_schema_version_accepted(self) -> None:
-        """JSON Schema draft 2020-12 treats 1.0 as an integer; custom validator matches."""
+        """JSON Schema draft 2020-12 treats 2.0 as an integer; custom validator matches."""
         template = make_valid_template()
-        template["schemaVersion"] = 1.0
+        template["schemaVersion"] = 2.0
         errors = validate_template(template, "test")
         self.assertEqual(errors, [], f"integral float should be accepted: {errors}")
 
@@ -217,7 +217,7 @@ class TestTypeChecking(unittest.TestCase):
 
     def test_string_schema_version_rejected(self) -> None:
         template = make_valid_template()
-        template["schemaVersion"] = "1"
+        template["schemaVersion"] = "2"
         errors = validate_template(template, "test")
         self.assertIn("schemaVersion", field_errors(errors))
 
@@ -627,8 +627,8 @@ class TestPlatformValidation(unittest.TestCase):
         self.assertEqual(errors, [], f"unexpected errors: {errors}")
 
 
-def make_v2_template(package_format: str = "tar") -> dict:
-    """A valid schema v2 template with a built-in native Linux package."""
+def make_package_template(package_format: str = "tar") -> dict:
+    """A valid template with a built-in native Linux package."""
     return {
         "schemaVersion": 2,
         "id": "test-native-runtime",
@@ -654,136 +654,123 @@ def make_v2_template(package_format: str = "tar") -> dict:
     }
 
 
-class TestPackageFormatV2(unittest.TestCase):
-    """Schema v2 built-in native Linux package format validation."""
+class TestPackageFormat(unittest.TestCase):
+    """Built-in native Linux package format validation."""
 
-    def test_valid_v2_tar(self) -> None:
-        errors = validate_template(make_v2_template("tar"), "test")
+    def test_valid_tar(self) -> None:
+        errors = validate_template(make_package_template("tar"), "test")
         self.assertEqual(errors, [], f"unexpected errors: {errors}")
 
-    def test_valid_v2_deb(self) -> None:
-        errors = validate_template(make_v2_template("deb"), "test")
+    def test_valid_deb(self) -> None:
+        errors = validate_template(make_package_template("deb"), "test")
         self.assertEqual(errors, [], f"unexpected errors: {errors}")
 
-    def test_valid_v2_rpm(self) -> None:
-        errors = validate_template(make_v2_template("rpm"), "test")
+    def test_valid_rpm(self) -> None:
+        errors = validate_template(make_package_template("rpm"), "test")
         self.assertEqual(errors, [], f"unexpected errors: {errors}")
 
-    def test_valid_v2_appimage(self) -> None:
-        errors = validate_template(make_v2_template("appimage"), "test")
+    def test_valid_appimage(self) -> None:
+        errors = validate_template(make_package_template("appimage"), "test")
         self.assertEqual(errors, [], f"unexpected errors: {errors}")
 
-    def test_valid_v2_without_host_platform(self) -> None:
+    def test_valid_without_host_platform(self) -> None:
         """hostPlatform omitted defaults to platform (linux), which is valid."""
-        template = make_v2_template("tar")
+        template = make_package_template("tar")
         del template["platforms"][0]["hostPlatform"]
         errors = validate_template(template, "test")
         self.assertEqual(errors, [], f"unexpected errors: {errors}")
 
-    def test_valid_v2_command_detection(self) -> None:
-        template = make_v2_template("tar")
+    def test_valid_command_detection(self) -> None:
+        template = make_package_template("tar")
         template["platforms"][0]["detectionType"] = "command"
         template["platforms"][0]["detectionValue"] = "{redist_dir}/bin/runtime-tool --version"
         errors = validate_template(template, "test")
         self.assertEqual(errors, [], f"unexpected errors: {errors}")
 
-    def test_valid_v2_server_source(self) -> None:
-        template = make_v2_template("tar")
+    def test_valid_server_source(self) -> None:
+        template = make_package_template("tar")
         template["platforms"][0]["sourceType"] = "server"
         template["platforms"][0]["objectId"] = "abc-123"
         del template["platforms"][0]["downloadUrl"]
         errors = validate_template(template, "test")
         self.assertEqual(errors, [], f"unexpected errors: {errors}")
 
-    def test_valid_v2_with_empty_install_command(self) -> None:
+    def test_valid_with_empty_install_command(self) -> None:
         """An explicit empty installCommand is allowed for built-in formats."""
-        template = make_v2_template("tar")
+        template = make_package_template("tar")
         template["platforms"][0]["installCommand"] = ""
         errors = validate_template(template, "test")
         self.assertEqual(errors, [], f"unexpected errors: {errors}")
 
-    def test_valid_v2_custom_command_still_works(self) -> None:
-        """Schema v2 without packageFormat still supports custom install commands."""
-        template = make_v2_template("tar")
+    def test_valid_custom_command_without_package_format(self) -> None:
+        """Templates without packageFormat support custom install commands."""
+        template = make_package_template("tar")
         del template["platforms"][0]["packageFormat"]
         template["platforms"][0]["installCommand"] = '"{file}" --silent'
         errors = validate_template(template, "test")
         self.assertEqual(errors, [], f"unexpected errors: {errors}")
 
-    def test_v2_package_format_requires_schema_version_2(self) -> None:
-        template = make_v2_template("tar")
-        template["schemaVersion"] = 1
-        errors = validate_template(template, "test")
-        self.assertIn("packageFormat", field_errors(errors))
-
-    def test_v2_package_format_requires_linux_target(self) -> None:
-        template = make_v2_template("tar")
+    def test_package_format_requires_linux_target(self) -> None:
+        template = make_package_template("tar")
         template["platforms"][0]["platform"] = "windows"
         template["platforms"][0]["hostPlatform"] = "windows"
         errors = validate_template(template, "test")
         self.assertIn("packageFormat", field_errors(errors))
 
-    def test_v2_package_format_requires_linux_host(self) -> None:
-        template = make_v2_template("tar")
+    def test_package_format_requires_linux_host(self) -> None:
+        template = make_package_template("tar")
         template["platforms"][0]["hostPlatform"] = "windows"
         errors = validate_template(template, "test")
         self.assertIn("packageFormat", field_errors(errors))
 
-    def test_v2_package_format_requires_native_install_mode(self) -> None:
-        template = make_v2_template("tar")
+    def test_package_format_requires_native_install_mode(self) -> None:
+        template = make_package_template("tar")
         template["platforms"][0]["installMode"] = "proton-prefix"
         errors = validate_template(template, "test")
         self.assertIn("packageFormat", field_errors(errors))
 
-    def test_v2_package_format_rejects_manual_source(self) -> None:
-        template = make_v2_template("tar")
+    def test_package_format_rejects_manual_source(self) -> None:
+        template = make_package_template("tar")
         template["platforms"][0]["sourceType"] = "manual"
         del template["platforms"][0]["downloadUrl"]
         errors = validate_template(template, "test")
         self.assertIn("packageFormat", field_errors(errors))
 
-    def test_v2_package_format_requires_sha256(self) -> None:
-        template = make_v2_template("tar")
+    def test_package_format_requires_sha256(self) -> None:
+        template = make_package_template("tar")
         del template["platforms"][0]["sha256"]
         errors = validate_template(template, "test")
         self.assertIn("sha256", field_errors(errors))
 
-    def test_v2_package_format_rejects_non_empty_install_command(self) -> None:
-        template = make_v2_template("tar")
+    def test_package_format_rejects_non_empty_install_command(self) -> None:
+        template = make_package_template("tar")
         template["platforms"][0]["installCommand"] = "tar -xf {file}"
         errors = validate_template(template, "test")
         self.assertIn("installCommand", field_errors(errors))
 
-    def test_v2_package_format_rejects_registry_detection(self) -> None:
-        template = make_v2_template("tar")
+    def test_package_format_rejects_registry_detection(self) -> None:
+        template = make_package_template("tar")
         template["platforms"][0]["detectionType"] = "registry"
         errors = validate_template(template, "test")
         self.assertIn("packageFormat", field_errors(errors))
 
-    def test_v2_package_format_rejects_proton_file_detection(self) -> None:
-        template = make_v2_template("tar")
+    def test_package_format_rejects_proton_file_detection(self) -> None:
+        template = make_package_template("tar")
         template["platforms"][0]["detectionType"] = "proton-file"
         errors = validate_template(template, "test")
         self.assertIn("packageFormat", field_errors(errors))
 
-    def test_v2_invalid_package_format_value(self) -> None:
-        template = make_v2_template("tar")
+    def test_invalid_package_format_value(self) -> None:
+        template = make_package_template("tar")
         template["platforms"][0]["packageFormat"] = "zip"
         errors = validate_template(template, "test")
         self.assertIn("packageFormat", field_errors(errors))
 
-    def test_v2_package_format_null_rejected(self) -> None:
-        template = make_v2_template("tar")
+    def test_package_format_null_rejected(self) -> None:
+        template = make_package_template("tar")
         template["platforms"][0]["packageFormat"] = None
         errors = validate_template(template, "test")
         self.assertIn("packageFormat", field_errors(errors))
-
-    def test_v1_without_install_command_rejected(self) -> None:
-        """Schema v1 still requires installCommand for custom installs."""
-        template = make_valid_template()
-        del template["platforms"][0]["installCommand"]
-        errors = validate_template(template, "test")
-        self.assertIn("installCommand", field_errors(errors))
 
 
 class TestUniqueIds(unittest.TestCase):

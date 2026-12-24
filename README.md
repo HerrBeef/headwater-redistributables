@@ -23,7 +23,7 @@ Each template is a single JSON object describing one redistributable package. Th
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `schemaVersion` | integer | yes | Template schema version. Must be `1` or `2`. Version `1` supports custom install commands. Version `2` adds built-in native Linux package formats via `packageFormat`. |
+| `schemaVersion` | integer | yes | Template schema version. Must be `2`. Supports custom install commands and built-in native Linux package formats via `packageFormat`. |
 | `id` | string | yes | Stable unique identifier (lowercase alphanumeric + hyphens, 3–64 chars). Becomes `templateId` when imported into drop. |
 | `name` | string | yes | Human-readable name (max 200 chars). |
 | `version` | string | yes | Version of the redistributable package (not the schema version). |
@@ -46,7 +46,7 @@ Each template is a single JSON object describing one redistributable package. Th
 | `size` | integer | no | File size in bytes. Used for display purposes. |
 | `installCommand` | string | conditional | Command template for custom installs. Required (with `{file}` exactly once) when `packageFormat` is omitted. Must be empty or omitted when `packageFormat` is set. The placeholder `{file}` is replaced with the local installer path at runtime. For `sourceType: "manual"` this field is informational — the client does not auto-execute it. |
 | `installMode` | string | yes | `native` (run directly on the host) or `proton-prefix` (run inside a Proton prefix; only valid when the effective host platform is `linux`). Built-in package formats require `native`. |
-| `packageFormat` | string | no | **Schema v2 only.** Built-in native Linux package format: `tar`, `deb`, `rpm`, or `appimage`. When set, the drop client installs the package natively without a custom install command. See [Built-in native Linux package formats](#built-in-native-linux-package-formats-schema-v2) below. |
+| `packageFormat` | string | no | Built-in native Linux package format: `tar`, `deb`, `rpm`, or `appimage`. When set, the drop client installs the package natively without a custom install command. See [Built-in native Linux package formats](#built-in-native-linux-package-formats) below. |
 | `detectionType` | string | yes | `file`, `registry`, `command`, or `proton-file`. Built-in package formats support `file` and `command` only. Make detection as specific as possible to avoid false positives from related packages. |
 | `detectionValue` | string | yes | Interpreted according to `detectionType`: a file path, a registry key path, a command, or a Windows-style path inside the Proton prefix. File and command detection support `{install_dir}` (the game install directory) and `{redist_dir}` (the per-game redistributable root: `.headwater/redistributables/<redistributable-id>` inside the game install directory) placeholders. |
 
@@ -66,9 +66,9 @@ Example: a Visual C++ redistributable needed by a Windows game has two entries �
 
 > **Integration status:** `hostPlatform` and multi-entry templates are fully supported by drop as of [HerrBeef/drop#127](https://github.com/HerrBeef/drop/pull/127). Drop's data model stores `hostPlatform` on each platform configuration and enforces `@@unique([redistributableId, platform, hostPlatform])`, so separate Windows-host and Linux-host configs for the same game target platform can coexist. The desktop client resolves configs host-aware, matching on both the game target platform and the host OS.
 
-### Built-in native Linux package formats (schema v2)
+### Built-in native Linux package formats
 
-Schema version 2 introduces `packageFormat` for built-in native Linux packages, supported as of [HerrBeef/drop#129](https://github.com/HerrBeef/drop/pull/129). When `packageFormat` is set on a platform configuration, the drop client installs the package natively without executing a custom install command:
+The `packageFormat` field enables built-in native Linux packages, supported as of [HerrBeef/drop#129](https://github.com/HerrBeef/drop/pull/129). When `packageFormat` is set on a platform configuration, the drop client installs the package natively without executing a custom install command:
 
 - **`tar`** — the archive is extracted into the per-game redistributable root.
 - **`deb`** — the payload is extracted via `dpkg-deb --fsys-tarfile`; maintainer scripts are **not** executed.
@@ -77,7 +77,6 @@ Schema version 2 introduces `packageFormat` for built-in native Linux packages, 
 
 **Requirements for built-in package formats:**
 
-- `schemaVersion` must be `2`.
 - `platform` and effective `hostPlatform` must both be `linux`.
 - `installMode` must be `native`.
 - `sourceType` must be `url` or `server` (not `manual`).
@@ -102,7 +101,7 @@ Schema version 2 introduces `packageFormat` for built-in native Linux packages, 
 - `downloadUrl` must use HTTPS.
 - `sha256`, when present, must be exactly 64 hexadecimal characters.
 - `installCommand` must contain `{file}` exactly once when `packageFormat` is omitted; must be empty or omitted when `packageFormat` is set.
-- `packageFormat` requires `schemaVersion: 2`, Linux target and host platforms, `native` install mode, a `url` or `server` source, a valid `sha256`, and `file` or `command` detection.
+- `packageFormat` requires Linux target and host platforms, `native` install mode, a `url` or `server` source, a valid `sha256`, and `file` or `command` detection.
 - Template `id` values must be unique across all files in `templates/`.
 - Each `(platform, effective hostPlatform)` pair may appear at most once per template.
 - All required fields must be present, non-null, and of the correct type. Field length bounds mirror the JSON Schema.
@@ -161,23 +160,23 @@ A small number of rules differ between the two validators:
 **Schema-only** (the custom stdlib validator intentionally uses simpler checks):
 - **RFC 3986 URI format** — the schema's `format: "uri"` (asserted in CI via `rfc3986-validator`) catches invalid percent-encoding and other RFC violations that the custom validator's regex-only URL check (`\Ahttps://[^\s]+\Z`) does not. For example, `https://example.com/%zz` is rejected by the schema but accepted by the custom validator. CI installs `rfc3986-validator` and `tools/test_schema_parity.py` includes a test that fails if the URI checker is unavailable.
 
-All other rules are verified for parity in both directions by `tools/test_schema_parity.py` (91 tests).
+All other rules are verified for parity in both directions by `tools/test_schema_parity.py` (88 tests).
 
 ## Seed templates
 
 The following templates are provided as reviewed starting points:
 
-| Template | Package | Source | Schema |
-| --- | --- | --- | --- |
-| `microsoft-vcpp-2015-2022-x64.json` | Visual C++ 2015-2022 Redistributable (x64) | `url` (official Microsoft permalink) | v1 |
-| `microsoft-vcpp-2015-2022-x86.json` | Visual C++ 2015-2022 Redistributable (x86) | `url` (official Microsoft permalink) | v1 |
-| `microsoft-net-desktop-runtime-8-x64.json` | .NET Desktop Runtime 8 (x64) | `url` (official Microsoft permalink) | v1 |
-| `microsoft-net-desktop-runtime-8-x86.json` | .NET Desktop Runtime 8 (x86) | `url` (official Microsoft permalink) | v1 |
-| `microsoft-directx-enduser.json` | DirectX End-User Runtime (June 2010) | `manual` (two-step install, see notes) | v1 |
-| `libsdl2-linux-tar.json` | Simple DirectMedia Layer 2 (Linux) | `url` (official SDL GitHub release) | v2 (`tar`) |
-| `openal-soft-linux-deb.json` | OpenAL Soft (Linux) | `url` (official OpenAL Soft release) | v2 (`deb`) |
-| `bullet-physics-linux-rpm.json` | Bullet Physics (Linux) | `url` (official Bullet release) | v2 (`rpm`) |
-| `game-modding-tool-appimage.json` | Game Modding Tool (AppImage) | `url` (official project release) | v2 (`appimage`) |
+| Template | Package | Source |
+| --- | --- | --- |
+| `microsoft-vcpp-2015-2022-x64.json` | Visual C++ 2015-2022 Redistributable (x64) | `url` (official Microsoft permalink) |
+| `microsoft-vcpp-2015-2022-x86.json` | Visual C++ 2015-2022 Redistributable (x86) | `url` (official Microsoft permalink) |
+| `microsoft-net-desktop-runtime-8-x64.json` | .NET Desktop Runtime 8 (x64) | `url` (official Microsoft permalink) |
+| `microsoft-net-desktop-runtime-8-x86.json` | .NET Desktop Runtime 8 (x86) | `url` (official Microsoft permalink) |
+| `microsoft-directx-enduser.json` | DirectX End-User Runtime (June 2010) | `manual` (two-step install, see notes) |
+| `libsdl2-linux-tar.json` | Simple DirectMedia Layer 2 (Linux) | `url` (official SDL GitHub release), built-in `tar` |
+| `openal-soft-linux-deb.json` | OpenAL Soft (Linux) | `url` (official OpenAL Soft release), built-in `deb` |
+| `bullet-physics-linux-rpm.json` | Bullet Physics (Linux) | `url` (official Bullet release), built-in `rpm` |
+| `game-modding-tool-appimage.json` | Game Modding Tool (AppImage) | `url` (official project release), built-in `appimage` |
 
 > **Warning:** Microsoft `aka.ms` permalinks always serve the *latest* release. The pinned `sha256` and `size` values in these templates were verified against the version listed in each template's `version` field on 2026-12-23. When Microsoft publishes a newer build, the permalink serves different bytes and the hash will no longer match. Reviewers must re-download, re-verify, and bump the version when updating these templates. Immutable versioned URLs would be safer; contributions improving this are welcome.
 >

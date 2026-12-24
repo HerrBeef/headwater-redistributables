@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/HerrBeef/headwater-redistributables/main/schema/template.schema.json",
   "title": "Headwater Community Redistributable Template",
-  "description": "Versioned template describing a redistributable package for the Headwater game library manager. Aligns with the Redistributable and RedistributablePlatform models in HerrBeef/drop. Schema version 1 supports custom install commands; schema version 2 adds built-in native Linux package formats (tar, deb, rpm, appimage). CI validates templates against this schema with the reference jsonschema library.",
+  "description": "Versioned template describing a redistributable package for the Headwater game library manager. Aligns with the Redistributable and RedistributablePlatform models in HerrBeef/drop. Supports custom install commands and built-in native Linux package formats (tar, deb, rpm, appimage) via packageFormat. CI validates templates against this schema with the reference jsonschema library.",
   "type": "object",
   "required": [
     "schemaVersion",
@@ -18,11 +18,8 @@
   "properties": {
     "schemaVersion": {
       "type": "integer",
-      "enum": [
-        1,
-        2
-      ],
-      "description": "Version of the template schema. 1 = custom install commands only. 2 = adds built-in native Linux package formats via packageFormat. Must be 1 or 2."
+      "const": 2,
+      "description": "Version of the template schema. Must be 2. Supports custom install commands and built-in native Linux package formats via packageFormat."
     },
     "id": {
       "type": "string",
@@ -171,7 +168,7 @@
               "rpm",
               "appimage"
             ],
-            "description": "Built-in native Linux package format (schema version 2 only). When set, the drop client installs the package natively without a custom install command: tar archives are extracted, deb/rpm payloads are extracted without running maintainer scripts, and AppImages are copied as application.AppImage and marked executable. Requires Linux target and host platforms, native install mode, a URL or server source, a valid SHA-256, and an empty/omitted installCommand. Detection type must be 'file' or 'command'."
+            "description": "Built-in native Linux package format. When set, the drop client installs the package natively without a custom install command: tar archives are extracted, deb/rpm payloads are extracted without running maintainer scripts, and AppImages are copied as application.AppImage and marked executable. Requires Linux target and host platforms, native install mode, a URL or server source, a valid SHA-256, and an empty/omitted installCommand. Detection type must be 'file' or 'command'."
           },
           "detectionType": {
             "type": "string",
@@ -428,32 +425,5 @@
         ]
       }
     }
-  },
-  "allOf": [
-    {
-      "if": {
-        "properties": {
-          "schemaVersion": {
-            "const": 1
-          }
-        },
-        "required": [
-          "schemaVersion"
-        ]
-      },
-      "then": {
-        "properties": {
-          "platforms": {
-            "items": {
-              "not": {
-                "required": [
-                  "packageFormat"
-                ]
-              }
-            }
-          }
-        }
-      }
-    }
-  ]
+  }
 }

@@ -23,7 +23,7 @@ import re
 import sys
 from pathlib import Path
 
-SCHEMA_VERSIONS = {1, 2}
+SCHEMA_VERSION = 2
 
 VALID_CATEGORIES = {"runtime", "driver", "library", "tool", "other"}
 VALID_PLATFORMS = {"windows", "linux", "macos"}
@@ -210,8 +210,7 @@ def validate_template(data: object, path: str) -> list[ValidationError]:
     for field in sorted(set(data.keys()) - REQUIRED_TOP_LEVEL_FIELDS - OPTIONAL_TOP_LEVEL_FIELDS):
         errors.append(_err(path, field, "unknown field"))
 
-    # --- schemaVersion: must be integer 1 or 2 (not null, not bool, not float, not string) ---
-    schema_version: int | None = None
+    # --- schemaVersion: must be integer 2 (not null, not bool, not float, not string) ---
     if "schemaVersion" not in data:
         errors.append(_err(path, "schemaVersion", "missing required field"))
     else:
@@ -222,12 +221,10 @@ def validate_template(data: object, path: str) -> list[ValidationError]:
             errors.append(
                 _err(path, "schemaVersion", f"must be an integer; got {type(raw_version).__name__}")
             )
-        elif raw_version not in SCHEMA_VERSIONS:
+        elif raw_version != SCHEMA_VERSION:
             errors.append(
-                _err(path, "schemaVersion", f"unsupported schemaVersion {raw_version!r}; expected one of {sorted(SCHEMA_VERSIONS)}")
+                _err(path, "schemaVersion", f"unsupported schemaVersion {raw_version!r}; expected {SCHEMA_VERSION}")
             )
-        else:
-            schema_version = int(raw_version)
 
     # --- id: string, pattern, bounds ---
     template_id = _check_string_field(errors, path, data, "id", required=True)
@@ -270,7 +267,7 @@ def validate_template(data: object, path: str) -> list[ValidationError]:
     for index, platform_entry in enumerate(platforms):
         entry_path = f"{path} -> platforms[{index}]"
         errors.extend(
-            _validate_platform(platform_entry, entry_path, seen_platform_keys, schema_version)
+            _validate_platform(platform_entry, entry_path, seen_platform_keys)
         )
 
     return errors
@@ -280,7 +277,6 @@ def _validate_platform(
     entry: object,
     path: str,
     seen_platform_keys: set[tuple[str, str]],
-    schema_version: int | None,
 ) -> list[ValidationError]:
     errors: list[ValidationError] = []
 
@@ -393,11 +389,7 @@ def _validate_platform(
     )
 
     if package_format is not None:
-        # --- Built-in package format rules (schema v2) ---
-        if schema_version is not None and schema_version != 2:
-            errors.append(
-                _err(path, "packageFormat", "packageFormat requires schemaVersion 2")
-            )
+        # --- Built-in package format rules ---
         if platform is not None and platform != "linux":
             errors.append(
                 _err(path, "packageFormat", "packageFormat requires Linux target platform")
