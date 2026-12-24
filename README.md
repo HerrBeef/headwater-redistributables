@@ -143,7 +143,7 @@ python3 tools/test_validate.py
 python3 tools/validate_schema.py --all
 python3 tools/test_schema_parity.py
 
-# ECMA-262 pattern compatibility (requires: Node.js)
+# ECMA-262 pattern compatibility (requires: Node.js 26)
 node tools/check_ecma262_patterns.js
 ```
 

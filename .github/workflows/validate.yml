@@ -30,6 +30,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+
       - name: Validate templates (custom validator, stdlib only)
         run: python3 tools/validate.py --all --schema
 
@@ -45,5 +50,5 @@ jobs:
       - name: Run schema parity tests
         run: python3 tools/test_schema_parity.py
 
-      - name: Verify schema patterns compile as ECMA-262 (Node.js)
+      - name: Verify schema patterns compile as ECMA-262 (Node.js 26)
         run: node tools/check_ecma262_patterns.js
