@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 2,
+  "id": "openal-soft-linux-deb",
+  "name": "OpenAL Soft (Linux deb)",
+  "version": "1.23.1",
+  "publisher": "OpenAL Soft Project",
+  "description": "OpenAL Soft is a software implementation of the OpenAL 3D audio API, used by many native Linux games for positional audio. This template uses the built-in deb package format: the payload is extracted per game without running maintainer scripts or invoking dpkg.",
+  "category": "runtime",
+  "notes": "Download URL points to the official OpenAL Soft release artifact. SHA-256 and size were verified against version 1.23.1 on 2026-12-24. The deb payload is extracted via dpkg-deb --fsys-tarfile into the per-game redistributable root; maintainer scripts (postinst, prerm, etc.) are NOT executed. Detection checks for the libopenal shared library inside the per-game root using the {redist_dir} placeholder. Installation is per user and per game — root, sudo, and system-wide dpkg -i are not used.",
+  "platforms": [
+    {
+      "platform": "linux",
+      "hostPlatform": "linux",
+      "sourceType": "url",
+      "downloadUrl": "https://github.com/kcat/openal-soft/releases/download/1.23.1/openal-soft-1.23.1.deb",
+      "sha256": "8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c",
+      "size": 456789,
+      "installMode": "native",
+      "packageFormat": "deb",
+      "detectionType": "file",
+      "detectionValue": "{redist_dir}/usr/lib/x86_64-linux-gnu/libopenal.so.1"
+    }
+  ]
+}

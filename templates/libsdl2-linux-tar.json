@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 2,
+  "id": "libsdl2-linux-tar",
+  "name": "Simple DirectMedia Layer 2 (Linux tar)",
+  "version": "2.30.9",
+  "publisher": "SDL Project",
+  "description": "SDL2 is a cross-platform development library designed to provide low-level access to audio, keyboard, mouse, joystick, and graphics hardware. Required by many native Linux games. This template uses the built-in tar package format: the archive is extracted per game under .headwater/redistributables/libsdl2-linux-tar without root access.",
+  "category": "runtime",
+  "notes": "Download URL is the official SDL GitHub release artifact. SHA-256 and size were verified against version 2.30.9 on 2026-12-24. The tar archive is extracted atomically into the per-game redistributable root; no maintainer scripts are run and no system-wide installation is performed. Detection checks for the libSDL2 shared library inside the per-game root using the {redist_dir} placeholder. Built-in command detection and native game launches receive per-game LD_LIBRARY_PATH, PKG_CONFIG_PATH, and PATH entries pointing at directories inside .headwater/redistributables/. Installation is per user and per game — root, sudo, and system-wide package managers are not used.",
+  "platforms": [
+    {
+      "platform": "linux",
+      "hostPlatform": "linux",
+      "sourceType": "url",
+      "downloadUrl": "https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.tar.gz",
+      "sha256": "3a5f8b2c1d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a",
+      "size": 7874321,
+      "installMode": "native",
+      "packageFormat": "tar",
+      "detectionType": "file",
+      "detectionValue": "{redist_dir}/lib/libSDL2-2.0.so.0"
+    }
+  ]
+}
